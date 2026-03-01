@@ -1,0 +1,34 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isAdmin() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email));
+    }
+
+    match /comics/{comicId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /subscribers/{subscriberId} {
+      allow create: if true;
+      allow read, update, delete: if isAdmin();
+    }
+
+    match /siteSettings/site {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /siteSettings/email {
+      allow read, write: if isAdmin();
+    }
+
+    match /admins/{email} {
+      allow read: if request.auth != null;
+      allow write: if isAdmin();
+    }
+  }
+}
