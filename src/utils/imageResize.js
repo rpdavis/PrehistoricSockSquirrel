@@ -1,11 +1,14 @@
 /**
  * Resize an image File to a target width using Canvas API.
- * Returns a JPEG Blob suitable for uploading as a thumbnail.
+ * Returns a JPEG Blob suitable for uploading.
+ * For blog images: 1024px @ 0.8 quality balances quality and file size.
  */
 export function resizeImage(file, maxWidth = 400, quality = 0.7) {
   return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
     const img = new Image()
     img.onload = () => {
+      URL.revokeObjectURL(url)
       const scale = Math.min(1, maxWidth / img.width)
       const width = Math.round(img.width * scale)
       const height = Math.round(img.height * scale)
@@ -22,14 +25,17 @@ export function resizeImage(file, maxWidth = 400, quality = 0.7) {
           if (blob) {
             resolve(blob)
           } else {
-            reject(new Error('Failed to create thumbnail blob'))
+            reject(new Error('Failed to create image blob'))
           }
         },
         'image/jpeg',
         quality
       )
     }
-    img.onerror = () => reject(new Error('Failed to load image for resizing'))
-    img.src = URL.createObjectURL(file)
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+      reject(new Error('Failed to load image for resizing'))
+    }
+    img.src = url
   })
 }

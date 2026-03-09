@@ -7,11 +7,13 @@
       <nav class="nav">
         <router-link to="/" class="nav-link">Home</router-link>
         <router-link to="/comics" class="nav-link">Comics</router-link>
+        <router-link to="/blog" class="nav-link">Blog</router-link>
+        <router-link to="/shop" class="nav-link">Shop</router-link>
         <router-link to="/subscribe" class="nav-link">Subscribe</router-link>
         <router-link v-if="user" to="/admin" class="nav-link nav-admin">Admin</router-link>
       </nav>
     </header>
-    <main class="main">
+    <main class="main" :class="{ 'main--admin': isAdminRoute }">
       <router-view />
     </main>
     <footer class="footer">
@@ -22,11 +24,14 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { auth } from '@/firebase'
 import { onAuthStateChanged } from 'firebase/auth'
 import { useSiteSettings, loadSiteSettings } from '@/composables/useSiteSettings'
 
+const route = useRoute()
 const user = ref(null)
+const isAdminRoute = computed(() => route.path === '/admin')
 const { settings } = useSiteSettings()
 
 const footerText = computed(() => {
@@ -124,6 +129,11 @@ body {
   max-width: 900px;
   margin: 0 auto;
   width: 100%;
+}
+
+.main--admin {
+  max-width: 1400px;
+  padding: 1.5rem 2rem;
 }
 
 .footer {

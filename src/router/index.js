@@ -20,6 +20,18 @@ const routes = [
     meta: { title: 'Comic' }
   },
   {
+    path: '/blog',
+    name: 'blog',
+    component: () => import('@/views/BlogView.vue'),
+    meta: { title: 'Blog' }
+  },
+  {
+    path: '/blog/:slug',
+    name: 'blog-detail',
+    component: () => import('@/views/BlogDetailView.vue'),
+    meta: { title: 'Blog Post' }
+  },
+  {
     path: '/subscribe',
     name: 'subscribe',
     component: () => import('@/views/SubscribeView.vue'),
@@ -30,6 +42,12 @@ const routes = [
     name: 'unsubscribe',
     component: () => import('@/views/UnsubscribeView.vue'),
     meta: { title: 'Unsubscribe' }
+  },
+  {
+    path: '/shop',
+    name: 'shop',
+    component: () => import('@/views/ShopView.vue'),
+    meta: { title: 'Shop' }
   },
   {
     path: '/admin',
