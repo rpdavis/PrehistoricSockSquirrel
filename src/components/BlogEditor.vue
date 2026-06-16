@@ -1,9 +1,39 @@
 <template>
   <div class="blog-editor-widget">
+    <div ref="stickyHeaderRef" class="editor-sticky-header">
     <div class="editor-toolbar-extra">
       <button type="button" class="extra-btn" @click="insertVideo" title="Insert YouTube or Vimeo video">
         Insert Video
       </button>
+      <button
+        type="button"
+        class="extra-btn extra-btn-file"
+        title="Upload a video file from your computer"
+      >
+        Upload Video
+        <input
+          type="file"
+          ref="videoInputRef"
+          accept="video/*"
+          @change="onVideoFileChosen"
+        />
+      </button>
+      <DrivePickerBtn
+        label="Video from Drive"
+        view-id="DOCS_VIDEOS"
+        :mime-types="['video/*']"
+        @picked="onDriveVideoPicked"
+      />
+      <button type="button" class="extra-btn extra-btn-file" title="Upload a PDF file from your computer">
+        Upload PDF
+        <input type="file" ref="pdfInputRef" accept="application/pdf" @change="onPdfFileChosen" />
+      </button>
+      <DrivePickerBtn
+        label="PDF from Drive"
+        view-id="PDFS"
+        :mime-types="['application/pdf']"
+        @picked="onDrivePdfPicked"
+      />
       <div class="image-size-picker">
         <span class="size-label">Image size:</span>
         <button
@@ -16,9 +46,17 @@
           @click="selectedImgSize = s.value"
         >{{ s.value[0].toUpperCase() }}</button>
       </div>
-      <button type="button" class="extra-btn" @click="insertImageWithCaption" title="Add image with caption">
+      <button type="button" class="extra-btn extra-btn-file" title="Add image with caption">
         Add Image + Caption
+        <input type="file" ref="imageInputRef" accept="image/*" @change="onImageWithCaptionChosen" />
       </button>
+      <DrivePickerBtn
+        label="Image from Drive"
+        view-id="DOCS_IMAGES"
+        :mime-types="['image/*']"
+        @picked="onDriveImagePicked"
+      />
+    </div>
     </div>
     <input
       :id="inputId"
@@ -32,7 +70,6 @@
       class="trix-editor"
       placeholder="Write your post here! Press Enter for new lines. Use Quote for dialogue. Paste or drag pictures to add them."
     />
-    <input type="file" ref="imageInputRef" accept="image/*" style="display:none" @change="onImageWithCaptionChosen" />
   </div>
 </template>
 
@@ -40,10 +77,11 @@
 import 'trix/dist/trix.css'
 import Trix from 'trix'
 
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { storage } from '@/firebase'
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
+import { ref as storageRef, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
+import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
 
 const props = defineProps({
   modelValue: { type: String, default: '' }
@@ -55,7 +93,14 @@ const hiddenInputRef = ref(null)
 const selectedImgSize = ref('full')
 const editorRef = ref(null)
 const imageInputRef = ref(null)
+const videoInputRef = ref(null)
+const pdfInputRef = ref(null)
+const stickyHeaderRef = ref(null)
+const MAX_VIDEO_BYTES = 200 * 1024 * 1024 // 200 MB cap
+const MAX_PDF_BYTES = 50 * 1024 * 1024   // 50 MB cap
 let attachmentHandler = null
+/** Size to apply to next inserted image (from Add Image button); cleared after use. Paste/drag use 'full'. */
+let pendingImageSize = null
 
 function parseVideoUrl(url) {
   if (!url || typeof url !== 'string') return null
@@ -87,15 +132,56 @@ function insertVideo() {
   } else {
     embedHtml = `<div class="video-embed"><iframe src="https://player.vimeo.com/video/${parsed.id}" width="560" height="315" frameborder="0" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`
   }
-  const editor = editorRef.value?.editor
-  if (editor) {
-    editor.insertHTML(embedHtml)
-    syncContent()
-  }
+  insertEmbedAttachment(embedHtml)
 }
 
-function insertImageWithCaption() {
-  imageInputRef.value?.click()
+// Inserts arbitrary HTML into Trix as a content-only attachment.
+// Trix's HTML sanitizer strips raw <video> / <iframe> tags inserted via insertHTML,
+// so we wrap them in a Trix.Attachment whose `content` is preserved verbatim
+// when the document is serialized back to HTML.
+function insertEmbedAttachment(html) {
+  const editor = editorRef.value?.editor
+  if (!editor) {
+    alert('Editor not ready. Please click in the content area first, then try again.')
+    return
+  }
+  const attachment = new Trix.Attachment({
+    contentType: 'video/embed',
+    content: html
+  })
+  editor.insertAttachment(attachment)
+  // Leave the cursor on a fresh line below the embed
+  editor.insertLineBreak()
+  syncContent()
+}
+
+function onVideoFileChosen(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (!file.type.startsWith('video/')) {
+    alert('Please choose a video file.')
+    return
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    alert(`Video is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_VIDEO_BYTES / 1024 / 1024} MB. Try compressing it or use Insert Video for a YouTube/Vimeo link.`)
+    return
+  }
+  insertVideoFileIntoEditor(file)
+}
+
+function insertVideoFileIntoEditor(file) {
+  const editor = editorRef.value?.editor
+  if (!editor) {
+    alert('Editor not ready. Please click in the content area first, then try again.')
+    return
+  }
+  // Mirror the image flow: insertFile creates a file-backed Trix attachment;
+  // handleAttachment uploads to Storage, drives upload progress on the
+  // attachment itself, and finally calls setAttributes({url, content})
+  // so the saved HTML contains the real <video> element.
+  editor.insertFile(file)
+  syncContent()
 }
 
 const BLOG_IMG_SIZES = [
@@ -107,52 +193,102 @@ const BLOG_IMG_SIZES = [
 const BLOG_IMG_MAX_WIDTH = 1024
 const BLOG_IMG_QUALITY = 0.8
 
-async function onImageWithCaptionChosen(e) {
+function onImageWithCaptionChosen(e) {
   const file = e.target.files?.[0]
   e.target.value = ''
   if (!file || !file.type.startsWith('image/')) return
-  try {
-    const imgId = `blog_img_${Date.now()}`
-    const isSvg = file.type === 'image/svg+xml'
-    const storageName = isSvg ? file.name : file.name.replace(/\.[^.]+$/i, '.jpg')
-    const sRef = storageRef(storage, `blog/${imgId}/${storageName}`)
-    let blob
-    if (isSvg) {
-      blob = file
-    } else {
-      try {
-        blob = await resizeImage(file, BLOG_IMG_MAX_WIDTH, BLOG_IMG_QUALITY)
-      } catch (resizeErr) {
-        blob = file
-      }
-    }
-    const contentType = blob.type || 'image/jpeg'
-    await uploadBytes(sRef, blob, { contentType })
-    const url = await getDownloadURL(sRef)
-    const caption = prompt('Caption for this image (optional):') || ''
-    const size = BLOG_IMG_SIZES.find(s => s.value === selectedImgSize.value) || BLOG_IMG_SIZES[3]
-    const sizeClass = size.class
-    const figHtml = caption
-      ? `<figure class="blog-image-with-caption ${sizeClass}"><img src="${url}" alt="${caption.replace(/"/g, '&quot;')}"><figcaption>${caption.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</figcaption></figure>`
-      : `<figure class="blog-image-with-caption ${sizeClass}"><img src="${url}" alt=""></figure>`
-    const editorEl = editorRef.value
-    const editor = editorEl?.editor
-    if (editor) {
-      editorEl?.focus()
-      try {
-        const attachment = new Trix.Attachment({ content: figHtml })
-        editor.insertAttachment(attachment)
-      } catch (attachErr) {
-        editor.insertHTML(figHtml)
-      }
-      syncContent()
-    } else {
-      alert('Editor not ready. Please click in the content area and try again.')
-    }
-  } catch (err) {
-    console.error('Image upload failed:', err)
-    alert('Image upload failed: ' + (err.message || 'Please try again.'))
+  const editorEl = editorRef.value
+  const editor = editorEl?.editor
+  if (!editor) {
+    alert('Editor not ready. Please click in the content area first, then try again.')
+    return
   }
+  // Use Trix's native insertFile – same path as paste/drag; trix-attachment-add handler will upload
+  pendingImageSize = selectedImgSize.value
+  editor.insertFile(file)
+  const caption = prompt('Caption for this image (optional):') || ''
+  if (caption) {
+    const escaped = caption.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    editor.insertHTML(`<p class="blog-caption">${escaped}</p>`)
+  }
+  syncContent()
+}
+
+function onDriveVideoPicked(files) {
+  if (!files?.length) return
+  const file = files[0]
+  if (!file.type.startsWith('video/')) {
+    alert('That file is not a video.')
+    return
+  }
+  if (file.size > MAX_VIDEO_BYTES) {
+    alert(`Video is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_VIDEO_BYTES / 1024 / 1024} MB. Try compressing it or use Insert Video for a YouTube/Vimeo link.`)
+    return
+  }
+  insertVideoFileIntoEditor(file)
+}
+
+function onPdfFileChosen(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.type && file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    alert('Please choose a PDF file.')
+    return
+  }
+  if (file.size > MAX_PDF_BYTES) {
+    alert(`PDF is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_PDF_BYTES / 1024 / 1024} MB.`)
+    return
+  }
+  insertPdfFileIntoEditor(file)
+}
+
+function onDrivePdfPicked(files) {
+  if (!files?.length) return
+  const file = files[0]
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    alert('That file is not a PDF.')
+    return
+  }
+  if (file.size > MAX_PDF_BYTES) {
+    alert(`PDF is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_PDF_BYTES / 1024 / 1024} MB.`)
+    return
+  }
+  insertPdfFileIntoEditor(file)
+}
+
+function insertPdfFileIntoEditor(file) {
+  const editor = editorRef.value?.editor
+  if (!editor) {
+    alert('Editor not ready. Please click in the content area first, then try again.')
+    return
+  }
+  // Force file.type so handleAttachment can route PDFs even if the browser/Drive
+  // didn't supply a MIME (occasionally happens with files renamed from .pdf).
+  const typed = file.type === 'application/pdf'
+    ? file
+    : new File([file], file.name, { type: 'application/pdf' })
+  editor.insertFile(typed)
+  syncContent()
+}
+
+function onDriveImagePicked(files) {
+  if (!files.length) return
+  const file = files[0]
+  const editorEl = editorRef.value
+  const editor = editorEl?.editor
+  if (!editor) {
+    alert('Editor not ready. Please click in the content area first, then try again.')
+    return
+  }
+  pendingImageSize = selectedImgSize.value
+  editor.insertFile(file)
+  const caption = prompt('Caption for this image (optional):') || ''
+  if (caption) {
+    const escaped = caption.replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    editor.insertHTML(`<p class="blog-caption">${escaped}</p>`)
+  }
+  syncContent()
 }
 
 onMounted(() => {
@@ -162,6 +298,16 @@ onMounted(() => {
   attachmentHandler = (e) => handleAttachment(e)
   document.addEventListener('trix-attachment-add', attachmentHandler)
   document.addEventListener('trix-change', syncContent)
+  // Move trix-toolbar into sticky header so both stick together (after Trix initializes)
+  nextTick(() => {
+    const trixEditor = editorRef.value
+    if (trixEditor && stickyHeaderRef.value) {
+      const trixToolbar = trixEditor.previousElementSibling
+      if (trixToolbar?.tagName?.toLowerCase() === 'trix-toolbar') {
+        stickyHeaderRef.value.appendChild(trixToolbar)
+      }
+    }
+  })
 })
 
 onBeforeUnmount(() => {
@@ -185,33 +331,151 @@ function syncContent() {
 async function handleAttachment(e) {
   const attachment = e.attachment
   const file = attachment.file
-  if (!file || !file.type.startsWith('image/')) {
-    attachment.remove()
+  // Content-only attachments (e.g. YouTube/Vimeo iframe embeds) have no file —
+  // their HTML is already set via the `content` option, so leave them alone.
+  if (!file) return
+  if (file.type.startsWith('image/')) {
+    await uploadImageAttachment(attachment, file)
     return
   }
+  if (file.type.startsWith('video/')) {
+    await uploadVideoAttachment(attachment, file)
+    return
+  }
+  if (file.type === 'application/pdf' || (file.name && file.name.toLowerCase().endsWith('.pdf'))) {
+    await uploadPdfAttachment(attachment, file)
+    return
+  }
+  attachment.remove()
+}
+
+async function uploadImageAttachment(attachment, file) {
+  const size = pendingImageSize || 'full'
+  pendingImageSize = null
+  const sizeDef = BLOG_IMG_SIZES.find(s => s.value === size) || BLOG_IMG_SIZES[3]
+  const sizeClass = sizeDef.class
   try {
     const imgId = `blog_img_${Date.now()}`
     const sRef = storageRef(storage, `blog/${imgId}/${file.name}`)
     const resized = await resizeImage(file, BLOG_IMG_MAX_WIDTH, BLOG_IMG_QUALITY)
     await uploadBytes(sRef, resized)
     const url = await getDownloadURL(sRef)
+    // content with size wrapper so it persists in saved HTML; BlogDetailView styles apply
+    const content = `<span class="${sizeClass}"><img src="${url.replace(/"/g, '&quot;')}" alt=""></span>`
     attachment.setAttributes({
       url,
-      href: url
+      href: url,
+      content
     })
   } catch (err) {
     console.error('Image upload failed:', err)
     attachment.remove()
   }
 }
+
+function uploadPdfAttachment(attachment, file) {
+  if (file.size > MAX_PDF_BYTES) {
+    alert(`PDF is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_PDF_BYTES / 1024 / 1024} MB.`)
+    attachment.remove()
+    return Promise.resolve()
+  }
+  const safeName = (file.name || 'document.pdf').replace(/[^a-zA-Z0-9_.-]+/g, '_')
+  const pdfId = `blog_pdf_${Date.now()}`
+  const sRef = storageRef(storage, `blog/pdfs/${pdfId}/${safeName}`)
+  // contentDisposition: 'inline' so the URL renders in <iframe> instead of
+  // being forced as a download.
+  const metadata = {
+    contentType: 'application/pdf',
+    contentDisposition: `inline; filename="${safeName}"`
+  }
+  const task = uploadBytesResumable(sRef, file, metadata)
+  return new Promise((resolve) => {
+    task.on(
+      'state_changed',
+      (snap) => {
+        const pct = snap.totalBytes
+          ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100)
+          : 0
+        attachment.setUploadProgress(pct)
+      },
+      (err) => {
+        console.error('PDF upload failed:', err)
+        attachment.remove()
+        resolve()
+      },
+      async () => {
+        try {
+          const url = await getDownloadURL(task.snapshot.ref)
+          const safeUrl = url.replace(/"/g, '&quot;')
+          const niceName = (file.name || 'document.pdf').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+          // We use a placeholder card in the saved HTML; BlogDetailView upgrades
+          // it to a real <iframe> embed at render time. Trix's sanitizer strips
+          // raw <iframe> tags, so we can't store one directly.
+          const content = `<div class="pdf-embed" data-pdf-url="${safeUrl}" data-pdf-name="${niceName}"><a class="blog-pdf-link" href="${safeUrl}" target="_blank" rel="noopener" data-mime="application/pdf">📄 ${niceName}</a></div>`
+          attachment.setAttributes({ url, href: url, content })
+        } catch (err) {
+          console.error('Error finalizing PDF upload:', err)
+          attachment.remove()
+        } finally {
+          resolve()
+        }
+      }
+    )
+  })
+}
+
+function uploadVideoAttachment(attachment, file) {
+  if (file.size > MAX_VIDEO_BYTES) {
+    alert(`Video is too large (${(file.size / 1024 / 1024).toFixed(1)} MB). Max is ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`)
+    attachment.remove()
+    return Promise.resolve()
+  }
+  const safeName = (file.name || 'video').replace(/[^a-zA-Z0-9_.-]+/g, '_')
+  const videoId = `blog_video_${Date.now()}`
+  const sRef = storageRef(storage, `blog/videos/${videoId}/${safeName}`)
+  const task = uploadBytesResumable(sRef, file, { contentType: file.type || 'video/mp4' })
+  return new Promise((resolve) => {
+    task.on(
+      'state_changed',
+      (snap) => {
+        const pct = snap.totalBytes
+          ? Math.round((snap.bytesTransferred / snap.totalBytes) * 100)
+          : 0
+        // Drives Trix's built-in upload progress overlay on the attachment
+        attachment.setUploadProgress(pct)
+      },
+      (err) => {
+        console.error('Video upload failed:', err)
+        attachment.remove()
+        resolve()
+      },
+      async () => {
+        try {
+          const url = await getDownloadURL(task.snapshot.ref)
+          const safeUrl = url.replace(/"/g, '&quot;')
+          const safeType = (file.type || 'video/mp4').replace(/"/g, '&quot;')
+          const content = `<div class="video-embed video-embed-file"><video controls preload="metadata" playsinline src="${safeUrl}" type="${safeType}"></video></div>`
+          attachment.setAttributes({ url, href: url, content })
+        } catch (err) {
+          console.error('Error finalizing video upload:', err)
+          attachment.remove()
+        } finally {
+          resolve()
+        }
+      }
+    )
+  })
+}
 </script>
 
 <style scoped>
 .blog-editor-widget {
   width: 100%;
+  max-height: 60vh;
   border: 2px solid var(--color-border);
   border-radius: 8px;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
   background: #fff;
 }
 
@@ -219,8 +483,8 @@ async function handleAttachment(e) {
   min-height: 280px;
   padding: 1rem;
   font-family: var(--font-body);
-  font-size: 1.3rem;
-  line-height: 1.7;
+  font-size: 1.1rem;
+  line-height: 1.5;
   border: none;
   outline: none;
 }
@@ -256,16 +520,19 @@ async function handleAttachment(e) {
 }
 
 :deep(trix-editor blockquote) {
-  margin: 1rem 0;
-  padding: 1rem 1.25rem;
-  border-left: 2px solid rgba(0, 0, 0, 0.12);
-  background: rgba(0, 0, 0, 0.04);
+  margin: 1.25rem 0;
+  padding: 1.25rem 1.5rem;
+  border-left: 4px solid var(--color-accent);
+  background: rgba(0, 0, 0, 0.08);
   border-radius: 12px;
   font-family: var(--font-body);
-  font-weight: 400;
+  font-weight: 600;
   font-style: italic;
-  line-height: 1.2;
-  letter-spacing: 0.3px;
+  font-size: 1.05em;
+  line-height: 1.3;
+  letter-spacing: 0.4px;
+  color: rgba(0, 0, 0, 0.85);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 /* Add space before each new speaker (bold label like "Mom:", "Me:") */
@@ -281,15 +548,58 @@ async function handleAttachment(e) {
   margin-top: 0;
 }
 
-/* Display size classes for blog images */
+/* Display size classes for blog images (matches BlogDetailView) */
 :deep(.blog-img-small img),
-:deep(.blog-img-small [data-trix-attachment]) { max-width: 400px; margin-left: auto; margin-right: auto; }
+:deep(.blog-img-small) { max-width: 400px; margin-left: auto; margin-right: auto; display: block; }
 :deep(.blog-img-medium img),
-:deep(.blog-img-medium [data-trix-attachment]) { max-width: 600px; margin-left: auto; margin-right: auto; }
+:deep(.blog-img-medium) { max-width: 600px; margin-left: auto; margin-right: auto; display: block; }
 :deep(.blog-img-large img),
-:deep(.blog-img-large [data-trix-attachment]) { max-width: 900px; margin-left: auto; margin-right: auto; }
+:deep(.blog-img-large) { max-width: 900px; margin-left: auto; margin-right: auto; display: block; }
 :deep(.blog-img-full img),
-:deep(.blog-img-full [data-trix-attachment]) { max-width: 100%; }
+:deep(.blog-img-full) { max-width: 100%; }
+
+:deep(trix-editor .video-embed-file) {
+  max-width: 720px;
+  margin: 1rem auto;
+}
+
+:deep(trix-editor .video-embed-file video) {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  border: 2px solid var(--color-border);
+  background: #000;
+}
+
+:deep(trix-editor .pdf-embed) {
+  max-width: 720px;
+  margin: 1rem auto;
+  padding: 0.75rem 1rem;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+}
+
+:deep(trix-editor .pdf-embed .blog-pdf-link) {
+  color: var(--color-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+:deep(trix-editor .blog-caption) {
+  font-size: 0.9rem;
+  color: var(--color-accent);
+  text-align: center;
+  margin-top: -0.5rem;
+}
+
+.editor-sticky-header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--color-bg);
+}
 
 .editor-toolbar-extra {
   display: flex;
@@ -339,5 +649,27 @@ async function handleAttachment(e) {
 .extra-btn:hover {
   border-color: var(--color-accent);
   color: var(--color-accent);
+}
+
+.extra-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  border-color: var(--color-border);
+  color: inherit;
+}
+
+/* Overlay file input on button so click always opens picker */
+.extra-btn-file {
+  position: relative;
+}
+.extra-btn-file input[type="file"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  font-size: 0;
+  z-index: 1;
 }
 </style>

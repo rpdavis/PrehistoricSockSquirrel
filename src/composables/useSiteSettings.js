@@ -2,6 +2,14 @@ import { ref, readonly } from 'vue'
 import { db } from '@/firebase'
 import { doc, getDoc, setDoc } from 'firebase/firestore'
 
+// Default order/visibility of the homepage sections. The admin Layout editor
+// reorders/toggles these; HomeView renders strictly in this order.
+export const defaultHomeSections = [
+  { id: 'hero', visible: true },
+  { id: 'comics', visible: true, count: 3 },
+  { id: 'blog', visible: true, count: 3 }
+]
+
 const defaults = {
   siteName: 'Prehistoric Sock Squirrel',
   heroTitle: 'Prehistoric Sock Squirrel',
@@ -9,7 +17,8 @@ const defaults = {
   emptyComicsMessage: 'No comics yet. Check back soon!',
   subscribeIntro: 'Get notified when new comics drop. No spam, just squirrels and socks.',
   subscribeSuccessMessage: "Thanks for subscribing! We'll be in touch.",
-  footerText: 'All content © {year} Prehistoric Sock Squirrel'
+  footerText: 'All content © {year} Prehistoric Sock Squirrel',
+  homeSections: defaultHomeSections
 }
 
 const settings = ref({ ...defaults })

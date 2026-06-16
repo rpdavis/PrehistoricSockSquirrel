@@ -1,55 +1,98 @@
 <template>
   <div class="comics-page">
     <h1 class="page-title">Comics</h1>
+
+    <div class="search-bar">
+      <input
+        v-model="searchQuery"
+        type="text"
+        placeholder="Search comics..."
+        class="search-input"
+      
+      />
+    </div>
+
     <div v-if="loading" class="loading">Loading comics...</div>
-    <div v-else-if="comics.length === 0" class="empty">
-      <p>No comics yet. Check back soon!</p>
+    <div v-else-if="filtered.length === 0" class="empty">
+      <p v-if="searchQuery">No comics match "{{ searchQuery }}".</p>
+      <p v-else>No comics yet. Check back soon!</p>
     </div>
-    <div v-else class="comic-list">
-      <router-link
-        v-for="comic in comics"
-        :key="comic.id"
-        :to="`/comics/${comic.slug || comic.id}`"
-        class="comic-item"
-      >
-        <div class="comic-thumb">
-          <img
-            v-if="comic.thumbnailUrl || comic.coverUrl"
-            :src="comic.thumbnailUrl || comic.coverUrl"
-            :alt="comic.title"
-            loading="lazy"
-          />
-          <div v-else class="comic-placeholder">?</div>
-        </div>
-        <div class="comic-info">
+    <template v-else>
+      <div class="comic-grid">
+        <router-link
+          v-for="comic in paged"
+          :key="comic.id"
+          :to="`/comics/${comic.slug || comic.id}`"
+          class="comic-card"
+        >
+          <div class="comic-thumb">
+            <img
+              v-if="comic.thumbnailUrl || comic.coverUrl"
+              :src="comic.thumbnailUrl || comic.coverUrl"
+              :alt="comic.title"
+              loading="lazy"
+            />
+            <div v-else class="comic-placeholder">?</div>
+          </div>
           <h3 class="comic-title">{{ comic.title }}</h3>
-          <p v-if="comic.description" class="comic-desc">{{ comic.description }}</p>
+          <p v-if="comic.description" class="comic-desc">{{ truncate(comic.description, 80) }}</p>
           <span class="comic-date">{{ formatDate(comic.createdAt) }}</span>
-        </div>
-      </router-link>
-    </div>
+        </router-link>
+      </div>
+
+      <nav v-if="totalPages > 1" class="pagination">
+        <button
+          class="page-btn"
+          :disabled="currentPage === 1"
+          @click="currentPage--"
+        >← Prev</button>
+        <button
+          v-for="p in pageNumbers"
+          :key="p"
+          class="page-btn"
+          :class="{ active: p === currentPage }"
+          @click="currentPage = p"
+        >{{ p }}</button>
+        <button
+          class="page-btn"
+          :disabled="currentPage === totalPages"
+          @click="currentPage++"
+        >Next →</button>
+      </nav>
+    </template>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { db } from '@/firebase'
 import { collection, query, orderBy, getDocs } from 'firebase/firestore'
 
+const PER_PAGE = 12
 const comics = ref([])
 const loading = ref(true)
+const searchQuery = ref('')
+const debouncedQuery = ref('')
+const currentPage = ref(1)
+let debounceTimer = null
+
+watch(searchQuery, (val) => {
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => {
+    debouncedQuery.value = val
+    currentPage.value = 1
+  }, 300)
+})
+
+onBeforeUnmount(() => clearTimeout(debounceTimer))
 
 onMounted(async () => {
   try {
-    const q = query(
-      collection(db, 'comics'),
-      orderBy('createdAt', 'desc')
-    )
+    const q = query(collection(db, 'comics'), orderBy('createdAt', 'desc'))
     const snapshot = await getDocs(q)
-    comics.value = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data()
-    }))
+    comics.value = snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .filter(c => !c.deletedAt)
   } catch (err) {
     console.error('Error loading comics:', err)
   } finally {
@@ -57,14 +100,44 @@ onMounted(async () => {
   }
 })
 
+const filtered = computed(() => {
+  const q = debouncedQuery.value.trim().toLowerCase()
+  if (!q) return comics.value
+  return comics.value.filter((c) =>
+    (c.title || '').toLowerCase().includes(q) ||
+    (c.description || '').toLowerCase().includes(q)
+  )
+})
+
+const totalPages = computed(() => Math.ceil(filtered.value.length / PER_PAGE))
+
+const paged = computed(() => {
+  const start = (currentPage.value - 1) * PER_PAGE
+  return filtered.value.slice(start, start + PER_PAGE)
+})
+
+const pageNumbers = computed(() => {
+  const total = totalPages.value
+  const cur = currentPage.value
+  const pages = []
+  const range = 2
+  for (let i = 1; i <= total; i++) {
+    if (i === 1 || i === total || (i >= cur - range && i <= cur + range)) {
+      pages.push(i)
+    }
+  }
+  return pages
+})
+
+function truncate(str, len) {
+  if (!str) return ''
+  return str.length > len ? str.slice(0, len) + '...' : str
+}
+
 function formatDate(timestamp) {
   if (!timestamp) return ''
   const d = timestamp.toDate ? timestamp.toDate() : new Date(timestamp)
-  return d.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  })
+  return d.toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
 }
 </script>
 
@@ -76,6 +149,27 @@ function formatDate(timestamp) {
   margin: 0 0 1.5rem;
 }
 
+.search-bar {
+  margin-bottom: 1.5rem;
+}
+
+.search-input {
+  width: 100%;
+  max-width: 400px;
+  padding: 0.6rem 1rem;
+  font-family: var(--font-body);
+  font-size: 1rem;
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  outline: none;
+}
+
+.search-input:focus {
+  border-color: var(--color-accent);
+}
+
 .loading,
 .empty {
   text-align: center;
@@ -83,15 +177,13 @@ function formatDate(timestamp) {
   color: var(--color-accent);
 }
 
-.comic-list {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
+.comic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.5rem;
 }
 
-.comic-item {
-  display: flex;
-  gap: 1.5rem;
+.comic-card {
   text-decoration: none;
   color: inherit;
   background: var(--color-paper);
@@ -101,14 +193,12 @@ function formatDate(timestamp) {
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.comic-item:hover {
-  transform: translateX(4px);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+.comic-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
 }
 
 .comic-thumb {
-  width: 160px;
-  min-width: 160px;
   aspect-ratio: 4/3;
   background: var(--color-bg);
   display: flex;
@@ -124,30 +214,67 @@ function formatDate(timestamp) {
 }
 
 .comic-placeholder {
-  font-size: 2rem;
+  font-size: 3rem;
   color: var(--color-border);
-}
-
-.comic-info {
-  flex: 1;
-  padding: 1rem;
 }
 
 .comic-title {
   font-family: var(--font-display);
-  font-size: 1.4rem;
-  margin: 0 0 0.5rem;
+  font-size: 1.3rem;
+  margin: 0.75rem 1rem 0;
   letter-spacing: 1px;
 }
 
 .comic-desc {
-  margin: 0 0 0.5rem;
+  margin: 0.5rem 1rem;
   font-size: 0.95rem;
   color: var(--color-accent);
 }
 
 .comic-date {
-  font-size: 0.85rem;
+  display: block;
+  margin: 0 1rem 1rem;
+  font-size: 0.8rem;
   color: var(--color-border);
+}
+
+/* Pagination */
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 2rem;
+  padding-top: 1.5rem;
+  border-top: 2px dashed var(--color-border);
+}
+
+.page-btn {
+  padding: 0.4rem 0.75rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.9rem;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 5px;
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.page-btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.page-btn.active {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-paper);
+}
+
+.page-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 </style>

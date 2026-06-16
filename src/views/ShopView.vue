@@ -47,7 +47,9 @@ onMounted(async () => {
   try {
     const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'))
     const snap = await getDocs(q)
-    products.value = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }))
+    products.value = snap.docs
+      .map(doc => ({ id: doc.id, ...doc.data() }))
+      .filter(p => !p.deletedAt)
   } catch (err) {
     console.error('Error loading products:', err)
   } finally {

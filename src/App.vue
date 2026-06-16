@@ -28,6 +28,7 @@ import { useRoute } from 'vue-router'
 import { auth } from '@/firebase'
 import { onAuthStateChanged } from 'firebase/auth'
 import { useSiteSettings, loadSiteSettings } from '@/composables/useSiteSettings'
+import { loadTheme } from '@/composables/useTheme'
 
 const route = useRoute()
 const user = ref(null)
@@ -41,6 +42,7 @@ const footerText = computed(() => {
 
 onMounted(() => {
   loadSiteSettings()
+  loadTheme()
   onAuthStateChanged(auth, (u) => {
     user.value = u
   })
@@ -48,6 +50,14 @@ onMounted(() => {
 </script>
 
 <style>
+@font-face {
+  font-family: 'Squirrel';
+  src: url('/fonts/Squirrel.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --color-bg: #f5e6d3;
   --color-paper: #fff8ee;

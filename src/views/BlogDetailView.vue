@@ -20,8 +20,7 @@
           class="tag-link"
         >{{ tag }}</router-link>
       </div>
-      <img v-if="post.coverUrl" :src="post.coverUrl" :alt="post.title" class="post-cover" />
-      <div class="post-content" v-html="post.content"></div>
+      <div class="post-content" v-html="renderedContent"></div>
 
       <nav class="post-nav">
         <router-link v-if="prevPost" :to="`/blog/${prevPost.slug || prevPost.id}`" class="nav-btn">← Previous Post</router-link>
@@ -37,7 +36,7 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '@/firebase'
-import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy } from 'firebase/firestore'
+import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy, limit } from 'firebase/firestore'
 import { estimateReadTime } from '@/utils/blogUtils'
 
 const route = useRoute()
@@ -53,6 +52,132 @@ const readTime = computed(() => {
 
 onMounted(() => loadPost())
 watch(() => route.params.slug, () => loadPost())
+
+const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|mkv|m3u8)(\?|$)/i
+const PDF_EXT_RE = /\.pdf(\?|$)/i
+
+/**
+ * Computed-time HTML transform: rewrites video and PDF file attachments
+ * (plus bare video-/PDF-URL anchors) into real, playable embeds before
+ * v-html runs.
+ *
+ * Why this exists: Trix renders a file attachment as
+ *   <figure data-trix-attachment="{...,url,contentType}">
+ *     <a href="firebase-url"><our content></a>
+ *   </figure>
+ * — the wrapping <a> turns any click into a download. Trix's HTML sanitizer
+ * also strips media attributes like `controls`/`preload` from <video> and
+ * blocks <iframe> entirely. So we rewrite each attachment figure into a
+ * clean playable element here.
+ */
+const renderedContent = computed(() => upgradePostEmbeds(post.value?.content || ''))
+
+function upgradePostEmbeds(html) {
+  if (!html) return ''
+  // Use a detached document so we don't run scripts or fetch resources.
+  const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}`, 'text/html')
+
+  // Pass 1: Trix attachment figures (covers PDFs, videos, etc.).
+  doc.body.querySelectorAll('figure[data-trix-attachment]').forEach((figure) => {
+    let data
+    try {
+      data = JSON.parse(figure.getAttribute('data-trix-attachment') || '{}')
+    } catch {
+      return
+    }
+    const url = data?.url || data?.href
+    if (!url) return
+    const contentType = data?.contentType || ''
+    const filename = data?.filename || ''
+    if (contentType.startsWith('video/') || VIDEO_EXT_RE.test(url)) {
+      figure.replaceWith(buildVideoEmbed(doc, url, contentType))
+      return
+    }
+    if (contentType === 'application/pdf' || PDF_EXT_RE.test(url) || PDF_EXT_RE.test(filename)) {
+      figure.replaceWith(buildPdfEmbed(doc, url, filename))
+      return
+    }
+  })
+
+  // Pass 2: bare anchors that point at a video/PDF file (or are explicitly
+  // tagged via class / data-mime). We deliberately skip anchors that wrap
+  // non-text content (e.g. images hyperlinked elsewhere) so we don't break
+  // captioned-image links.
+  doc.body.querySelectorAll('a[href]').forEach((a) => {
+    const href = a.getAttribute('href') || ''
+    const explicitMime = a.getAttribute('data-mime') || ''
+    const isVideo = explicitMime.startsWith('video/') ||
+      a.classList.contains('blog-video-embed') ||
+      VIDEO_EXT_RE.test(href)
+    if (isVideo) {
+      if (a.children.length > 0 && !a.classList.contains('blog-video-embed')) return
+      a.replaceWith(buildVideoEmbed(doc, href, explicitMime))
+      return
+    }
+    const isPdf = explicitMime === 'application/pdf' ||
+      a.classList.contains('blog-pdf-link') ||
+      PDF_EXT_RE.test(href)
+    if (isPdf) {
+      // For PDF links, only convert if they're inside our pdf-embed wrapper
+      // or are bare text links; never replace links the author put around
+      // other content.
+      const insideEmbedWrapper = a.closest('.pdf-embed')
+      const isBareTextLink = a.children.length === 0
+      if (!insideEmbedWrapper && !isBareTextLink && !a.classList.contains('blog-pdf-link')) return
+      const wrapper = insideEmbedWrapper || a
+      const filename = a.getAttribute('data-name') || decodeFilenameFromUrl(href) || ''
+      wrapper.replaceWith(buildPdfEmbed(doc, href, filename))
+    }
+  })
+
+  return doc.body.innerHTML
+}
+
+function decodeFilenameFromUrl(url) {
+  try {
+    const u = new URL(url)
+    const last = decodeURIComponent(u.pathname.split('/').pop() || '')
+    return last
+  } catch {
+    return ''
+  }
+}
+
+function buildVideoEmbed(doc, url, mime) {
+  const wrap = doc.createElement('div')
+  wrap.className = 'video-embed video-embed-file'
+  const video = doc.createElement('video')
+  video.setAttribute('controls', '')
+  video.setAttribute('preload', 'metadata')
+  video.setAttribute('playsinline', '')
+  video.setAttribute('src', url)
+  if (mime) video.setAttribute('type', mime)
+  wrap.appendChild(video)
+  return wrap
+}
+
+function buildPdfEmbed(doc, url, filename) {
+  const wrap = doc.createElement('div')
+  wrap.className = 'pdf-embed pdf-embed-file'
+
+  const iframe = doc.createElement('iframe')
+  iframe.setAttribute('src', url)
+  iframe.setAttribute('loading', 'lazy')
+  iframe.setAttribute('title', filename || 'PDF document')
+  wrap.appendChild(iframe)
+
+  // Download link below the iframe — graceful fallback if iframe can't render
+  // (rare modern browsers, mobile Safari with large PDFs, etc.).
+  const link = doc.createElement('a')
+  link.className = 'pdf-embed-link'
+  link.setAttribute('href', url)
+  link.setAttribute('target', '_blank')
+  link.setAttribute('rel', 'noopener')
+  link.textContent = filename ? `Open PDF: ${filename}` : 'Open PDF in new tab'
+  wrap.appendChild(link)
+
+  return wrap
+}
 
 async function loadPost() {
   const slug = route.params.slug
@@ -70,7 +195,7 @@ async function loadPost() {
       const isDraft = data.status === 'draft'
       const scheduled = data.scheduledFor?.toDate?.() ?? data.scheduledFor
       const isFuture = scheduled && new Date(scheduled) > new Date()
-      if (isDraft || isFuture) {
+      if (isDraft || isFuture || data.deletedAt) {
         post.value = null
       } else {
         post.value = { id: d.id, ...data }
@@ -83,7 +208,7 @@ async function loadPost() {
         const isDraft2 = data.status === 'draft'
         const scheduled2 = data.scheduledFor?.toDate?.() ?? data.scheduledFor
         const isFuture2 = scheduled2 && new Date(scheduled2) > new Date()
-        if (isDraft2 || isFuture2) {
+        if (isDraft2 || isFuture2 || data.deletedAt) {
           post.value = null
         } else {
           post.value = { id: docSnap.id, ...data }
@@ -99,19 +224,45 @@ async function loadPost() {
 }
 
 async function loadAdjacentPosts() {
+  // The list view sorts by createdAt desc, so:
+  //   prevPost = the immediately-newer post (createdAt > current)
+  //   nextPost = the immediately-older post (createdAt < current)
+  // We fetch a small buffer (limit 10) so we can skip drafts, future-
+  // scheduled posts, and soft-deleted ones in JS — much cheaper than the
+  // previous full-collection scan, but still doesn't need a composite index.
   try {
-    const allQ = query(collection(db, 'posts'), orderBy('createdAt', 'desc'))
-    const allSnap = await getDocs(allQ)
+    const current = post.value
+    if (!current?.createdAt) return
+    const [newerSnap, olderSnap] = await Promise.all([
+      getDocs(query(
+        collection(db, 'posts'),
+        where('createdAt', '>', current.createdAt),
+        orderBy('createdAt', 'asc'),
+        limit(10)
+      )),
+      getDocs(query(
+        collection(db, 'posts'),
+        where('createdAt', '<', current.createdAt),
+        orderBy('createdAt', 'desc'),
+        limit(10)
+      ))
+    ])
     const now = new Date()
-    let all = allSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-    all = all.filter(p => {
-      if (p.status === 'draft') return false
-      const s = p.scheduledFor?.toDate?.() ?? p.scheduledFor
+    const isVisible = (data) => {
+      if (data.deletedAt) return false
+      if (data.status === 'draft') return false
+      const s = data.scheduledFor?.toDate?.() ?? data.scheduledFor
       return !s || new Date(s) <= now
-    })
-    const idx = all.findIndex(p => p.id === post.value.id)
-    prevPost.value = idx > 0 ? all[idx - 1] : null
-    nextPost.value = idx < all.length - 1 ? all[idx + 1] : null
+    }
+    const firstVisible = (snap) => {
+      for (const d of snap.docs) {
+        const data = d.data()
+        if (isVisible(data)) return { id: d.id, ...data }
+      }
+      return null
+    }
+    prevPost.value = firstVisible(newerSnap)
+    nextPost.value = firstVisible(olderSnap)
   } catch (err) {
     console.error('Error loading adjacent posts:', err)
   }
@@ -206,8 +357,8 @@ function formatDate(timestamp) {
 }
 
 .post-content {
-  font-size: 1.3rem;
-  line-height: 1.7;
+  font-size: 1.1rem;
+  line-height: 1.5;
 }
 
 .post-content :deep(img),
@@ -251,16 +402,19 @@ function formatDate(timestamp) {
 
 /* Dialogue/script formatting – use Quote button in editor */
 .post-content :deep(blockquote) {
-  margin: 1rem 0;
-  padding: 1rem 1.25rem;
-  border-left: 2px solid rgba(0, 0, 0, 0.12);
-  background: rgba(0, 0, 0, 0.04);
+  margin: 1.25rem 0;
+  padding: 1.25rem 1.5rem;
+  border-left: 4px solid var(--color-accent);
+  background: rgba(0, 0, 0, 0.08);
   border-radius: 12px;
   font-family: var(--font-body);
-  font-weight: 400;
+  font-weight: 600;
   font-style: italic;
-  line-height: 1.2;
-  letter-spacing: 0.3px;
+  font-size: 1.05em;
+  line-height: 1.3;
+  letter-spacing: 0.4px;
+  color: rgba(0, 0, 0, 0.85);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
 }
 
 /* Trix uses div for blocks, not p */
@@ -269,7 +423,7 @@ function formatDate(timestamp) {
 .post-content :deep(blockquote b::before) {
   content: "";
   display: block;
-  margin-top: 1.8em;
+  margin-top: 1em;
 }
 
 .post-content :deep(blockquote strong:first-child::before),
@@ -278,11 +432,13 @@ function formatDate(timestamp) {
 }
 
 /* Image captions */
-.post-content :deep(figcaption) {
+.post-content :deep(figcaption),
+.post-content :deep(.blog-caption) {
   font-size: 0.9rem;
   color: var(--color-accent);
   text-align: center;
-  margin-top: 0.25rem;
+  margin-top: -0.5rem;
+  margin-bottom: 1rem;
 }
 
 /* Video embeds */
@@ -301,6 +457,55 @@ function formatDate(timestamp) {
   width: 100%;
   height: 100%;
   border-radius: 8px;
+}
+
+.post-content :deep(.video-embed-file) {
+  position: static;
+  padding-bottom: 0;
+  max-width: 720px;
+  margin: 1.5rem auto;
+}
+
+.post-content :deep(.video-embed-file video) {
+  position: static;
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 8px;
+  border: 2px solid var(--color-border);
+  background: #000;
+}
+
+/* PDF embeds */
+.post-content :deep(.pdf-embed-file) {
+  margin: 1.5rem auto;
+  max-width: 720px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.post-content :deep(.pdf-embed-file iframe) {
+  width: 100%;
+  height: 80vh;
+  max-height: 900px;
+  min-height: 480px;
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  background: #fff;
+  display: block;
+}
+
+.post-content :deep(.pdf-embed-file .pdf-embed-link) {
+  align-self: flex-end;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.post-content :deep(.pdf-embed-file .pdf-embed-link:hover) {
+  text-decoration: underline;
 }
 
 .post-nav {

@@ -26,48 +26,175 @@
       <button class="logout-btn" @click="logout">Sign out</button>
     </div>
 
-    <div v-else>
-      <div class="admin-header">
-        <p>Signed in as {{ user.email }}</p>
-        <button class="logout-btn" @click="logout">Sign out</button>
-      </div>
-
-      <div class="admin-dashboard">
-        <div class="toolbar-groups">
-          <div class="toolbar-group">
-            <span class="toolbar-label">Content</span>
-            <div class="toolbar">
-              <button class="toolbar-btn" @click="showUpload = true">Upload Comic</button>
-              <button class="toolbar-btn" @click="openBlog">Blog Posts</button>
-              <button class="toolbar-btn" @click="openShop">Manage Shop</button>
-            </div>
-          </div>
-          <div class="toolbar-group">
-            <span class="toolbar-label">Audience</span>
-            <div class="toolbar">
-              <button class="toolbar-btn" @click="openSubscribers">Subscribers<span v-if="subscriberCount" class="btn-badge">{{ subscriberCount }}</span></button>
-              <button class="toolbar-btn send-btn" @click="showNewsletter = true">Send Newsletter</button>
-            </div>
-          </div>
-          <div class="toolbar-group">
-            <span class="toolbar-label">Settings</span>
-            <div class="toolbar">
-              <button class="toolbar-btn" @click="showSiteText = true">Site Text</button>
-              <button class="toolbar-btn" @click="showEmailSettings = true">Email Settings</button>
-              <button class="toolbar-btn" @click="showManageAdmins = true">Manage Admins</button>
-            </div>
-          </div>
+    <div v-else class="admin-layout">
+      <aside class="admin-sidebar">
+        <div class="sidebar-brand">
+          <span class="sidebar-brand-text">{{ siteForm.siteName || 'Admin' }}</span>
+          <span class="sidebar-brand-sub">Control panel</span>
         </div>
-      </div>
+        <nav class="sidebar-nav">
+          <button class="sidebar-link" :class="{ active: activeSection === 'dashboard' }" @click="selectSection('dashboard')">Dashboard</button>
 
-      <!-- Site Text Dialog -->
-      <div v-if="showSiteText" class="dialog-overlay" @click.self="showSiteText = false">
-        <div class="dialog">
-          <div class="dialog-header">
-            <h2>Site Text</h2>
-            <button class="dialog-close" @click="showSiteText = false">&times;</button>
+          <span class="sidebar-group-label">Content</span>
+          <button class="sidebar-link" :class="{ active: activeSection === 'comics' }" @click="selectSection('comics')">Comics</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'blog' }" @click="selectSection('blog')">Blog Posts</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'shop' }" @click="selectSection('shop')">Shop</button>
+
+          <span class="sidebar-group-label">Audience</span>
+          <button class="sidebar-link" :class="{ active: activeSection === 'subscribers' }" @click="selectSection('subscribers')">Subscribers<span v-if="subscriberCount" class="btn-badge">{{ subscriberCount }}</span></button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'newsletter' }" @click="selectSection('newsletter')">Send Newsletter</button>
+
+          <span class="sidebar-group-label">Appearance</span>
+          <button class="sidebar-link" :class="{ active: activeSection === 'theme' }" @click="selectSection('theme')">Theme</button>
+
+          <span class="sidebar-group-label">Settings</span>
+          <button class="sidebar-link" :class="{ active: activeSection === 'siteText' }" @click="selectSection('siteText')">Site Text</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'email' }" @click="selectSection('email')">Email Settings</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'admins' }" @click="selectSection('admins')">Manage Admins</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'trash' }" @click="selectSection('trash')">Trash</button>
+        </nav>
+        <div class="sidebar-footer">
+          <span class="sidebar-user">{{ user.email }}</span>
+          <button class="logout-btn" @click="logout">Sign out</button>
+        </div>
+      </aside>
+
+      <div class="admin-content">
+        <!-- Dashboard panel -->
+        <section v-if="activeSection === 'dashboard'" class="admin-panel">
+          <div class="panel-header"><h2>Dashboard</h2></div>
+          <div class="dash-cards">
+            <button class="dash-card" @click="selectSection('comics')">
+              <span class="dash-card-num">{{ adminComics.length }}</span>
+              <span class="dash-card-label">Comics</span>
+            </button>
+            <button class="dash-card" @click="selectSection('subscribers')">
+              <span class="dash-card-num">{{ subscriberCount }}</span>
+              <span class="dash-card-label">Subscribers</span>
+            </button>
+            <button class="dash-card" @click="selectSection('blog')">
+              <span class="dash-card-label">Manage Blog &rarr;</span>
+            </button>
+            <button class="dash-card" @click="selectSection('shop')">
+              <span class="dash-card-label">Manage Shop &rarr;</span>
+            </button>
+          </div>
+        </section>
+
+      <!-- Theme panel -->
+      <section v-if="activeSection === 'theme'" class="admin-panel">
+          <div class="panel-header">
+            <h2>Theme</h2>
+            <div class="panel-actions">
+              <button type="button" class="action-btn cancel-btn" @click="resetThemeForm">Revert</button>
+              <button type="button" class="action-btn save-btn" :disabled="savingTheme" @click="saveThemeSettings">{{ savingTheme ? 'Saving...' : 'Save Theme' }}</button>
+            </div>
+          </div>
+          <p class="hint">Changes preview live across the site as you edit. Nothing is permanent until you press <strong>Save Theme</strong>.</p>
+
+          <div class="theme-section">
+            <span class="theme-section-label">Presets</span>
+            <div class="theme-presets">
+              <button
+                v-for="preset in themePresets"
+                :key="preset.name"
+                type="button"
+                class="theme-preset"
+                @click="applyPreset(preset)"
+              >
+                <span class="theme-preset-swatches">
+                  <span :style="{ background: preset.bg }"></span>
+                  <span :style="{ background: preset.paper }"></span>
+                  <span :style="{ background: preset.accent }"></span>
+                  <span :style="{ background: preset.border }"></span>
+                </span>
+                {{ preset.name }}
+              </button>
+              <button
+                v-for="preset in customPresets"
+                :key="'custom-' + preset.name"
+                type="button"
+                class="theme-preset theme-preset--custom"
+                @click="applyPreset(preset)"
+              >
+                <span class="theme-preset-swatches">
+                  <span :style="{ background: preset.bg }"></span>
+                  <span :style="{ background: preset.paper }"></span>
+                  <span :style="{ background: preset.accent }"></span>
+                  <span :style="{ background: preset.border }"></span>
+                </span>
+                {{ preset.name }}
+                <span class="theme-preset-del" title="Delete preset" @click.stop="removeCustomPreset(preset.name)">&times;</span>
+              </button>
+            </div>
+            <div class="theme-save-preset">
+              <input v-model="newPresetName" type="text" placeholder="New preset name" />
+              <button type="button" class="action-btn save-btn" @click="saveCurrentAsPreset">Save current as preset</button>
+            </div>
+          </div>
+
+          <div class="theme-section">
+            <span class="theme-section-label">Colors</span>
+            <div class="theme-colors">
+              <label class="theme-color"><span>Background</span><input v-model="themeForm.bg" type="color" /></label>
+              <label class="theme-color"><span>Card / paper</span><input v-model="themeForm.paper" type="color" /></label>
+              <label class="theme-color"><span>Text (ink)</span><input v-model="themeForm.ink" type="color" /></label>
+              <label class="theme-color"><span>Accent</span><input v-model="themeForm.accent" type="color" /></label>
+              <label class="theme-color"><span>Accent (light)</span><input v-model="themeForm.accentLight" type="color" /></label>
+              <label class="theme-color"><span>Border</span><input v-model="themeForm.border" type="color" /></label>
+            </div>
+          </div>
+
+          <div class="theme-section">
+            <span class="theme-section-label">Fonts</span>
+            <div class="theme-fonts">
+              <label class="theme-font">
+                <span>Headings</span>
+                <select v-model="themeForm.fontDisplay">
+                  <option v-for="f in fontOptions.display" :key="f.value" :value="f.value">{{ f.label }}</option>
+                </select>
+              </label>
+              <label class="theme-font">
+                <span>Body text</span>
+                <select v-model="themeForm.fontBody">
+                  <option v-for="f in fontOptions.body" :key="f.value" :value="f.value">{{ f.label }}</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="theme-section">
+            <span class="theme-section-label">Text size</span>
+            <div class="theme-size">
+              <input v-model.number="themeForm.fontScale" type="range" min="80" max="160" step="5" />
+              <span class="theme-size-val">{{ themeForm.fontScale }}%</span>
+              <button type="button" class="action-btn" @click="themeForm.fontScale = 100">Reset</button>
+            </div>
+            <p class="hint" style="margin: 0.4rem 0 0;">Scales all text on the site up or down. 100% is the default.</p>
+          </div>
+
+          <div class="theme-section">
+            <span class="theme-section-label">Preview</span>
+            <div class="theme-preview">
+              <h3 class="theme-preview-title">The quick brown squirrel</h3>
+              <p class="theme-preview-body">Body text in your chosen font, on the card background.</p>
+              <div class="theme-preview-btns">
+                <button type="button" class="theme-preview-accent">Accent button</button>
+                <span class="theme-preview-chip">Bordered chip</span>
+              </div>
+            </div>
+          </div>
+
+          <p v-if="themeSuccess" class="success">{{ themeSuccess }}</p>
+      </section>
+
+      <!-- Site Text & Home Layout panel -->
+      <section v-if="activeSection === 'siteText'" class="admin-panel">
+          <div class="panel-header">
+            <h2>Site Text &amp; Home Layout</h2>
           </div>
           <form class="dialog-form" @submit.prevent="saveSiteText">
+            <span class="theme-section-label">Text</span>
             <label>Site name (header & footer) <input v-model="siteForm.siteName" type="text" /></label>
             <label>Hero title <input v-model="siteForm.heroTitle" type="text" /></label>
             <label>Hero subtitle <textarea v-model="siteForm.heroSubtitle" rows="2"></textarea></label>
@@ -75,11 +202,13 @@
             <label>Subscribe intro <textarea v-model="siteForm.subscribeIntro" rows="2"></textarea></label>
             <label>Subscribe success message <input v-model="siteForm.subscribeSuccessMessage" type="text" /></label>
             <label>Footer text (use {year} for current year) <input v-model="siteForm.footerText" type="text" /></label>
-            <button type="submit" :disabled="savingSiteText">{{ savingSiteText ? 'Saving...' : 'Save Site Text' }}</button>
+
+            <HomeLayoutEditor v-model="homeSections" />
+
+            <button type="submit" :disabled="savingSiteText">{{ savingSiteText ? 'Saving...' : 'Save Changes' }}</button>
             <p v-if="siteTextSuccess" class="success">{{ siteTextSuccess }}</p>
           </form>
-        </div>
-      </div>
+      </section>
 
       <!-- Upload Comic Dialog -->
       <div v-if="showUpload" class="dialog-overlay" @click.self="showUpload = false">
@@ -97,14 +226,46 @@
               Description
               <textarea v-model="form.description" placeholder="Brief description (optional)" rows="3"></textarea>
             </label>
-            <label>
-              Cover image (first image)
-              <input type="file" accept="image/*" @change="onCoverChange" />
-            </label>
-            <label>
-              Comic pages (images in order)
-              <input type="file" accept="image/*" multiple @change="onPagesChange" />
-            </label>
+            <div class="upload-row">
+              <label>
+                Cover image (first image)
+                <input type="file" accept="image/*" @change="onCoverChange" />
+              </label>
+              <DrivePickerBtn label="Cover from Drive" @picked="onDriveCover" />
+            </div>
+            <div v-if="form.coverFile" class="pending-page-row">
+              <img :src="fileThumbUrl(form.coverFile)" class="pending-page-thumb" alt="Cover preview" />
+              <span class="pending-page-label">Cover · {{ form.coverFile.name }}</span>
+              <button type="button" class="action-btn" @click="cropPendingCover">Crop</button>
+              <button type="button" class="action-btn delete-btn" @click="form.coverFile = null">Remove</button>
+            </div>
+            <div class="upload-row">
+              <label>
+                Comic pages (images in order)
+                <input type="file" accept="image/*" multiple @change="onPagesChange" />
+              </label>
+              <DrivePickerBtn label="Pages from Drive" multiple @picked="onDrivePages" />
+            </div>
+            <div v-if="form.pageFiles.length" class="page-texts-section">
+              <span class="page-texts-label">Pages ({{ form.pageFiles.length }}):</span>
+              <div
+                v-for="(file, i) in form.pageFiles"
+                :key="i"
+                class="pending-page-row"
+              >
+                <img :src="fileThumbUrl(file)" class="pending-page-thumb" :alt="`Page ${i + 1} preview`" />
+                <span class="pending-page-label">Page {{ i + 1 }} · {{ file.name }}</span>
+                <input
+                  v-model="form.pageTexts[i]"
+                  type="text"
+                  :placeholder="`Caption for page ${i + 1} (optional)`"
+                  class="page-text-input"
+                />
+                <button type="button" class="action-btn" :title="`Crop page ${i + 1}`" @click="cropPendingPage(i)">Crop</button>
+                <button type="button" class="action-btn" :title="`Split page ${i + 1} into multiple pages`" @click="splitPendingPage(i)">Split</button>
+                <button type="button" class="action-btn delete-btn" :title="`Remove page ${i + 1}`" @click="removePendingPage(i)">×</button>
+              </div>
+            </div>
             <button type="submit" :disabled="uploading">
               {{ uploading ? 'Uploading...' : 'Upload Comic' }}
             </button>
@@ -114,12 +275,10 @@
         </div>
       </div>
 
-      <!-- Email Settings Dialog -->
-      <div v-if="showEmailSettings" class="dialog-overlay" @click.self="showEmailSettings = false">
-        <div class="dialog">
-          <div class="dialog-header">
+      <!-- Email Settings panel -->
+      <section v-if="activeSection === 'email'" class="admin-panel">
+          <div class="panel-header">
             <h2>Email Settings</h2>
-            <button class="dialog-close" @click="showEmailSettings = false">&times;</button>
           </div>
           <p class="hint">Configure Gmail to send newsletters. Use a <a href="https://myaccount.google.com/apppasswords" target="_blank">Google App Password</a>, not your regular password.</p>
           <form class="dialog-form" @submit.prevent="saveEmailConfig">
@@ -128,15 +287,12 @@
             <button type="submit" :disabled="savingEmailConfig">{{ savingEmailConfig ? 'Saving...' : 'Save Email Settings' }}</button>
             <p v-if="emailConfigSuccess" class="success">{{ emailConfigSuccess }}</p>
           </form>
-        </div>
-      </div>
+      </section>
 
-      <!-- Send Newsletter Dialog -->
-      <div v-if="showNewsletter" class="dialog-overlay" @click.self="showNewsletter = false">
-        <div class="dialog">
-          <div class="dialog-header">
+      <!-- Send Newsletter panel -->
+      <section v-if="activeSection === 'newsletter'" class="admin-panel">
+          <div class="panel-header">
             <h2>Send Newsletter</h2>
-            <button class="dialog-close" @click="showNewsletter = false">&times;</button>
           </div>
           <form class="dialog-form" @submit.prevent="sendNewsletter">
             <label>Subject <input v-model="newsletter.subject" type="text" required placeholder="New comic is here!" /></label>
@@ -144,15 +300,12 @@
             <button type="submit" class="send-newsletter-btn" :disabled="sendingNewsletter">{{ sendingNewsletter ? 'Sending...' : 'Send to All Subscribers' }}</button>
             <p v-if="newsletterResult" :class="newsletterResult.startsWith('Error') ? 'error' : 'success'">{{ newsletterResult }}</p>
           </form>
-        </div>
-      </div>
+      </section>
 
-      <!-- Manage Admins Dialog -->
-      <div v-if="showManageAdmins" class="dialog-overlay" @click.self="showManageAdmins = false">
-        <div class="dialog">
-          <div class="dialog-header">
+      <!-- Manage Admins panel -->
+      <section v-if="activeSection === 'admins'" class="admin-panel">
+          <div class="panel-header">
             <h2>Manage Admins</h2>
-            <button class="dialog-close" @click="showManageAdmins = false">&times;</button>
           </div>
           <p class="hint">Only these email addresses can access the admin panel and upload comics.</p>
           <ul class="admin-list">
@@ -165,15 +318,12 @@
             <input v-model="newAdminEmail" type="email" placeholder="email@example.com" required />
             <button type="submit">Add Admin</button>
           </form>
-        </div>
-      </div>
+      </section>
 
-      <!-- Manage Subscribers Dialog -->
-      <div v-if="showSubscribers" class="dialog-overlay" @click.self="showSubscribers = false">
-        <div class="dialog dialog-wide">
-          <div class="dialog-header">
+      <!-- Subscribers panel -->
+      <section v-if="activeSection === 'subscribers'" class="admin-panel">
+          <div class="panel-header">
             <h2>Subscribers ({{ subscribers.length }})</h2>
-            <button class="dialog-close" @click="showSubscribers = false">&times;</button>
           </div>
           <div v-if="subscribersLoading" class="loading">Loading...</div>
           <div v-else-if="subscribers.length === 0">
@@ -190,15 +340,12 @@
               <button class="action-btn delete-btn" @click="removeSubscriber(s)">Remove</button>
             </li>
           </ul>
-        </div>
-      </div>
+      </section>
 
-      <!-- Manage Shop Dialog -->
-      <div v-if="showShop" class="dialog-overlay" @click.self="showShop = false">
-        <div class="dialog dialog-wide">
-          <div class="dialog-header">
+      <!-- Shop panel -->
+      <section v-if="activeSection === 'shop'" class="admin-panel">
+          <div class="panel-header">
             <h2>Manage Shop</h2>
-            <button class="dialog-close" @click="showShop = false">&times;</button>
           </div>
 
           <form class="upload-form" @submit.prevent="saveProduct">
@@ -207,10 +354,13 @@
             <textarea v-model="productForm.description" placeholder="Description (optional)" rows="2"></textarea>
             <input v-model="productForm.price" type="number" step="0.01" min="0" placeholder="Price" required />
             <input v-model="productForm.buyUrl" placeholder="Buy URL (Printify link)" required />
-            <label class="file-label">
-              Product image
-              <input type="file" accept="image/*" @change="onProductImageChange" />
-            </label>
+            <div class="upload-row">
+              <label class="file-label">
+                Product image
+                <input type="file" accept="image/*" @change="onProductImageChange" />
+              </label>
+              <DrivePickerBtn label="Image from Drive" @picked="onDriveProductImage" />
+            </div>
             <div style="display: flex; gap: 0.5rem;">
               <button type="submit" :disabled="savingProduct">{{ savingProduct ? 'Saving...' : (editingProductId ? 'Update' : 'Add Product') }}</button>
               <button v-if="editingProductId" type="button" @click="cancelProductEdit">Cancel</button>
@@ -231,15 +381,35 @@
             </li>
           </ul>
           <p v-else style="color: var(--color-accent); margin-top: 1rem;">No products yet.</p>
-        </div>
-      </div>
+      </section>
 
-      <!-- Blog Posts Dialog -->
-      <div v-if="showBlog" class="dialog-overlay">
-        <div class="dialog dialog-wide dialog-xl">
-          <div class="dialog-header">
+      <!-- Trash panel -->
+      <section v-if="activeSection === 'trash'" class="admin-panel">
+          <div class="panel-header">
+            <h2>Trash ({{ trashItems.length }})</h2>
+          </div>
+          <p class="hint">Deleted items are kept here until you permanently delete them.</p>
+          <div v-if="trashLoading" class="loading">Loading...</div>
+          <div v-else-if="trashItems.length === 0">
+            <p style="color: var(--color-accent);">Trash is empty.</p>
+          </div>
+          <ul v-else class="admin-list">
+            <li v-for="item in trashItems" :key="item.collection + item.id" class="admin-row" style="align-items: flex-start;">
+              <div style="flex: 1; min-width: 0;">
+                <span class="trash-type-badge">{{ item.type }}</span>
+                <span style="font-weight: 700;">{{ item.title }}</span>
+                <span style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">{{ trashAge(item) }}</span>
+              </div>
+              <button class="action-btn save-btn" @click="restoreItem(item)" style="margin-right: 0.5rem;">Restore</button>
+              <button class="action-btn delete-btn" @click="permanentlyDelete(item)">Delete Forever</button>
+            </li>
+          </ul>
+      </section>
+
+      <!-- Blog panel -->
+      <section v-if="activeSection === 'blog'" class="admin-panel">
+          <div class="panel-header">
             <h2>{{ blogEditing ? 'Edit Post' : 'Blog Posts' }}</h2>
-            <button class="dialog-close" @click="closeBlog">&times;</button>
           </div>
 
           <!-- Blog editor -->
@@ -269,11 +439,14 @@
                 <input v-model="blogForm.scheduledFor" type="datetime-local" />
                 <span class="label-hint">Leave empty to publish immediately.</span>
               </label>
-              <label class="blog-field blog-field--full">
+              <div class="blog-field blog-field--full">
                 <span class="blog-label">Cover image</span>
-                <input type="file" accept="image/*" @change="onBlogCoverChange" />
+                <div class="upload-row">
+                  <input type="file" accept="image/*" @change="onBlogCoverChange" />
+                  <DrivePickerBtn label="Cover from Drive" @picked="onDriveBlogCover" />
+                </div>
                 <img v-if="blogForm.coverPreview" :src="blogForm.coverPreview" class="blog-cover-preview" />
-              </label>
+              </div>
               <div class="blog-field blog-field--full blog-field--content">
                 <span class="blog-label">Content <span class="label-hint">— Type normally, press Enter for new lines. Paste or drag pictures to add them.</span></span>
                 <BlogEditor v-model="blogForm.content" />
@@ -307,11 +480,77 @@
             </ul>
             <p v-else style="color: var(--color-accent);">No blog posts yet.</p>
           </div>
-        </div>
-      </div>
+      </section>
 
-      <section class="comics-section">
-        <h2>Your Comics</h2>
+      <!-- Comics panel -->
+      <section v-if="activeSection === 'comics'" class="admin-panel comics-section">
+        <div class="comics-section-header">
+          <h2>Comics</h2>
+          <div class="panel-actions">
+            <button class="toolbar-btn" @click="showUpload = true">Upload Comic</button>
+            <button
+              type="button"
+              class="action-btn"
+              :disabled="backfill.running"
+              @click="backfill.confirmOpen = true"
+              title="Resize images on existing comics to shrink page load size"
+            >Resize old comic images</button>
+          </div>
+        </div>
+
+        <!-- Backfill confirm + progress -->
+        <div v-if="backfill.confirmOpen" class="dialog-overlay" @click.self="backfill.confirmOpen = false">
+          <div class="dialog">
+            <div class="dialog-header">
+              <h2>Resize existing comic images</h2>
+              <button class="dialog-close" @click="backfill.confirmOpen = false" :disabled="backfill.running">&times;</button>
+            </div>
+            <div class="dialog-form">
+              <p style="margin-top: 0;">
+                Goes through every comic in <code>comics</code>, downloads each page image, and re-uploads
+                a resized JPEG (max {{ COMIC_PAGE_MAX_WIDTH }}px wide) <em>only if</em> the resized version
+                is meaningfully smaller. Skips pages that are already small.
+              </p>
+              <p>
+                Pages that are already resized, or that fail to download, are left untouched —
+                this operation is safe to interrupt and re-run.
+              </p>
+              <ul style="font-size: 0.9rem; margin: 0.5rem 0 1rem 1.2rem;">
+                <li>Comics: <strong>{{ adminComics.length }}</strong></li>
+                <li v-if="backfill.running || backfill.totalImages > 0">
+                  Images processed: <strong>{{ backfill.processed }}/{{ backfill.totalImages }}</strong>
+                </li>
+                <li v-if="backfill.running || backfill.totalImages > 0">
+                  Resized: <strong>{{ backfill.resized }}</strong> · Skipped: <strong>{{ backfill.skipped }}</strong> · Failed: <strong>{{ backfill.failed }}</strong>
+                </li>
+                <li v-if="backfill.currentTitle">Now processing: <em>{{ backfill.currentTitle }}</em></li>
+              </ul>
+              <div class="edit-actions">
+                <button
+                  type="button"
+                  class="action-btn save-btn"
+                  :disabled="backfill.running || !adminComics.length"
+                  @click="runBackfill"
+                >{{ backfill.running ? 'Running…' : 'Start' }}</button>
+                <button
+                  v-if="backfill.running"
+                  type="button"
+                  class="action-btn delete-btn"
+                  @click="backfill.cancelRequested = true"
+                >Stop</button>
+                <button
+                  v-else
+                  type="button"
+                  class="action-btn cancel-btn"
+                  @click="backfill.confirmOpen = false"
+                >Close</button>
+              </div>
+              <p v-if="backfill.error" class="error">{{ backfill.error }}</p>
+              <p v-if="backfill.done && !backfill.running" class="success">Done — refresh comic pages to see the smaller images.</p>
+            </div>
+          </div>
+        </div>
+
         <div v-if="adminComicsLoading" class="loading">Loading...</div>
         <div v-else class="comic-grid">
           <div v-for="c in adminComics" :key="c.id" class="comic-card" :class="{ 'comic-card--editing': editingId === c.id }">
@@ -332,8 +571,71 @@
               <form class="edit-form" @submit.prevent="saveEdit(c.id)">
                 <label>Title <input v-model="editForm.title" type="text" required /></label>
                 <label>Description <textarea v-model="editForm.description" rows="2"></textarea></label>
-                <label>Replace cover image <input type="file" accept="image/*" @change="onEditCoverChange" /></label>
-                <label>Replace pages <input type="file" accept="image/*" multiple @change="onEditPagesChange" /></label>
+
+                <!-- Existing pages: edit each in place without re-uploading the whole comic -->
+                <div v-if="c.imageUrls?.length && editForm.pageFiles.length === 0" class="page-texts-section">
+                  <span class="page-texts-label">Existing pages ({{ c.imageUrls.length }}) — edit in place:</span>
+                  <div v-for="(url, i) in c.imageUrls" :key="`existing-${i}`" class="pending-page-row">
+                    <img :src="url" class="pending-page-thumb" loading="lazy" :alt="`Page ${i + 1}`" />
+                    <span class="pending-page-label">Page {{ i + 1 }}</span>
+                    <input
+                      v-model="editForm.pageTexts[i]"
+                      type="text"
+                      :placeholder="`Caption for page ${i + 1}`"
+                      class="page-text-input"
+                    />
+                    <button
+                      type="button"
+                      class="action-btn"
+                      :disabled="editingPageBusy.comicId === c.id"
+                      :title="`Crop page ${i + 1}`"
+                      @click="cropExistingPage(c, i)"
+                    >{{ editingPageBusy.comicId === c.id && editingPageBusy.index === i && editingPageBusy.kind === 'crop' ? '…' : 'Crop' }}</button>
+                    <button
+                      type="button"
+                      class="action-btn"
+                      :disabled="editingPageBusy.comicId === c.id"
+                      :title="`Split page ${i + 1} into multiple pages`"
+                      @click="splitExistingPage(c, i)"
+                    >{{ editingPageBusy.comicId === c.id && editingPageBusy.index === i && editingPageBusy.kind === 'split' ? '…' : 'Split' }}</button>
+                  </div>
+                  <p class="hint">Crop/Split saves immediately to this comic. Use "Replace pages" below if you want to upload a fresh set instead.</p>
+                </div>
+
+                <div class="upload-row">
+                  <label>Replace cover image <input type="file" accept="image/*" @change="onEditCoverChange" /></label>
+                  <DrivePickerBtn label="Cover from Drive" @picked="onDriveEditCover" />
+                </div>
+                <div v-if="editForm.coverFile" class="pending-page-row">
+                  <img :src="fileThumbUrl(editForm.coverFile)" class="pending-page-thumb" alt="New cover preview" />
+                  <span class="pending-page-label">New cover · {{ editForm.coverFile.name }}</span>
+                  <button type="button" class="action-btn" @click="cropPendingEditCover">Crop</button>
+                  <button type="button" class="action-btn delete-btn" @click="editForm.coverFile = null">Remove</button>
+                </div>
+
+                <div class="upload-row">
+                  <label>Replace pages <input type="file" accept="image/*" multiple @change="onEditPagesChange" /></label>
+                  <DrivePickerBtn label="Pages from Drive" multiple @picked="onDriveEditPages" />
+                </div>
+                <div v-if="editForm.pageFiles.length" class="page-texts-section">
+                  <span class="page-texts-label">New pages ({{ editForm.pageFiles.length }}) — will REPLACE all existing pages on Save:</span>
+                  <div v-for="(file, i) in editForm.pageFiles" :key="`new-${i}`" class="pending-page-row">
+                    <img :src="fileThumbUrl(file)" class="pending-page-thumb" :alt="`Page ${i + 1} preview`" />
+                    <span class="pending-page-label">Page {{ i + 1 }} · {{ file.name }}</span>
+                    <input
+                      v-model="editForm.pageTexts[i]"
+                      type="text"
+                      :placeholder="`Caption for page ${i + 1}`"
+                      class="page-text-input"
+                    />
+                    <button type="button" class="action-btn" :title="`Crop page ${i + 1}`" @click="cropPendingEditPage(i)">Crop</button>
+                    <button type="button" class="action-btn" :title="`Split page ${i + 1}`" @click="splitPendingEditPage(i)">Split</button>
+                    <button type="button" class="action-btn delete-btn" :title="`Remove`" @click="removePendingEditPage(i)">×</button>
+                  </div>
+                </div>
+                <div v-else-if="!c.imageUrls?.length" class="page-texts-section">
+                  <p class="hint">No pages yet.</p>
+                </div>
                 <div class="edit-actions">
                   <button type="submit" class="action-btn save-btn" :disabled="saving">{{ saving ? 'Saving...' : 'Save' }}</button>
                   <button type="button" class="action-btn cancel-btn" @click="cancelEdit">Cancel</button>
@@ -343,13 +645,27 @@
           </div>
         </div>
       </section>
+      </div>
     </div>
+
+    <!-- Shared cropper modal: opened via openCropper({...}) -->
+    <ImageCropperModal
+      v-if="cropperState.open"
+      :source="cropperState.source"
+      :mode="cropperState.mode"
+      :title="cropperState.title"
+      :original-filename="cropperState.filename"
+      @save="onCropperSaved"
+      @cancel="closeCropper"
+    />
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, watch } from 'vue'
 import BlogEditor from '@/components/BlogEditor.vue'
+import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
+import HomeLayoutEditor from '@/components/admin/HomeLayoutEditor.vue'
 import { auth, db, storage } from '@/firebase'
 import {
   GoogleAuthProvider,
@@ -372,9 +688,22 @@ import {
   getCountFromServer,
   Timestamp
 } from 'firebase/firestore'
-import { useSiteSettings, loadSiteSettings, saveSiteSettings } from '@/composables/useSiteSettings'
+import { useSiteSettings, loadSiteSettings, saveSiteSettings, defaultHomeSections } from '@/composables/useSiteSettings'
+import {
+  defaultTheme,
+  FONT_OPTIONS,
+  THEME_PRESETS,
+  useTheme,
+  loadTheme,
+  saveTheme,
+  applyTheme,
+  loadCustomPresets,
+  saveCustomPreset,
+  deleteCustomPreset
+} from '@/composables/useTheme'
 import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject, listAll } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
+import ImageCropperModal from '@/components/ImageCropperModal.vue'
 
 const user = ref(null)
 const isAdmin = ref(false)
@@ -392,7 +721,7 @@ const savingSiteText = ref(false)
 const siteTextSuccess = ref('')
 const editingId = ref(null)
 const saving = ref(false)
-const editForm = ref({ title: '', description: '', coverFile: null, pageFiles: [] })
+const editForm = ref({ title: '', description: '', coverFile: null, pageFiles: [], pageTexts: [] })
 const emailConfig = ref({ senderEmail: '', senderAppPassword: '' })
 const savingEmailConfig = ref(false)
 const emailConfigSuccess = ref('')
@@ -408,9 +737,25 @@ const showSubscribers = ref(false)
 const subscribers = ref([])
 const subscribersLoading = ref(false)
 const subscriberCount = ref(0)
+const activeSection = ref('dashboard')
+
+// ----- Theme -----
+const fontOptions = FONT_OPTIONS
+const themePresets = THEME_PRESETS
+const { customPresets } = useTheme()
+const themeForm = ref({ ...defaultTheme })
+const savingTheme = ref(false)
+const themeSuccess = ref('')
+const newPresetName = ref('')
+
+// ----- Home page section layout -----
+const homeSections = ref([])
 
 const showShop = ref(false)
 const showBlog = ref(false)
+const showTrash = ref(false)
+const trashItems = ref([])
+const trashLoading = ref(false)
 const blogEditing = ref(false)
 const blogEditingId = ref(null)
 const blogLoading = ref(false)
@@ -449,7 +794,8 @@ const form = ref({
   title: '',
   description: '',
   coverFile: null,
-  pageFiles: []
+  pageFiles: [],
+  pageTexts: []
 })
 
 onMounted(async () => {
@@ -465,6 +811,23 @@ onMounted(async () => {
     subscribeSuccessMessage: s.subscribeSuccessMessage ?? '',
     footerText: s.footerText ?? ''
   }
+  const savedSections = (s.homeSections && s.homeSections.length) ? s.homeSections : defaultHomeSections
+  homeSections.value = savedSections.map((sec) => {
+    if (sec.type === 'text') {
+      return { id: sec.id, type: 'text', visible: sec.visible !== false, title: sec.title || '', body: sec.body || '' }
+    }
+    if (sec.type === 'image') {
+      return { id: sec.id, type: 'image', visible: sec.visible !== false, imageUrl: sec.imageUrl || '', caption: sec.caption || '', link: sec.link || '' }
+    }
+    return {
+      id: sec.id,
+      visible: sec.visible !== false,
+      ...(sec.id !== 'hero' ? { count: sec.count || 3 } : {})
+    }
+  })
+  const savedTheme = await loadTheme()
+  themeForm.value = { ...savedTheme }
+  loadCustomPresets()
   onAuthStateChanged(auth, async (u) => {
     user.value = u
     isAdmin.value = false
@@ -505,6 +868,73 @@ function logout() {
   signOut(auth)
 }
 
+// Sidebar navigation: switch the active panel and lazy-load its data.
+function selectSection(name) {
+  activeSection.value = name
+  if (name === 'blog') openBlog()
+  else if (name === 'shop') openShop()
+  else if (name === 'subscribers') openSubscribers()
+  else if (name === 'trash') openTrash()
+}
+
+// Live-preview the theme as the admin edits it. Persisted only on Save.
+watch(themeForm, (t) => applyTheme(t), { deep: true })
+
+function applyPreset(preset) {
+  const { name, ...colors } = preset
+  themeForm.value = { ...defaultTheme, ...colors }
+}
+
+async function saveCurrentAsPreset() {
+  const name = newPresetName.value.trim()
+  if (!name) {
+    alert('Give the preset a name first.')
+    return
+  }
+  const exists = customPresets.value.some((p) => p.name === name)
+  if (exists && !confirm(`A preset named "${name}" exists. Overwrite it?`)) return
+  try {
+    await saveCustomPreset({ name, ...themeForm.value })
+    newPresetName.value = ''
+    themeSuccess.value = `Preset "${name}" saved!`
+    setTimeout(() => (themeSuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Save preset error:', err)
+    alert('Failed to save preset: ' + (err.message || err))
+  }
+}
+
+async function removeCustomPreset(name) {
+  if (!confirm(`Delete preset "${name}"?`)) return
+  try {
+    await deleteCustomPreset(name)
+  } catch (err) {
+    console.error('Delete preset error:', err)
+    alert('Failed to delete preset: ' + (err.message || err))
+  }
+}
+
+async function saveThemeSettings() {
+  savingTheme.value = true
+  themeSuccess.value = ''
+  try {
+    await saveTheme(themeForm.value)
+    themeSuccess.value = 'Theme saved!'
+    setTimeout(() => (themeSuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Save theme error:', err)
+    alert('Failed to save theme: ' + (err.message || err))
+  } finally {
+    savingTheme.value = false
+  }
+}
+
+// Revert the form (and live preview) to the last saved theme.
+async function resetThemeForm() {
+  const saved = await loadTheme()
+  themeForm.value = { ...saved }
+}
+
 function onCoverChange(e) {
   const file = e.target.files?.[0]
   form.value.coverFile = file || null
@@ -512,7 +942,49 @@ function onCoverChange(e) {
 
 function onPagesChange(e) {
   const files = e.target.files
-  form.value.pageFiles = files ? Array.from(files) : []
+  const arr = files ? Array.from(files) : []
+  form.value.pageFiles = arr
+  form.value.pageTexts = Array(arr.length).fill('')
+}
+
+function onDriveCover(files) {
+  if (files.length > 0) {
+    form.value.coverFile = files[0]
+  }
+}
+
+function onDrivePages(files) {
+  if (files.length > 0) {
+    form.value.pageFiles = files
+    form.value.pageTexts = Array(files.length).fill('')
+  }
+}
+
+function onDriveEditCover(files) {
+  if (files.length > 0) {
+    editForm.value.coverFile = files[0]
+  }
+}
+
+function onDriveEditPages(files) {
+  if (files.length > 0) {
+    editForm.value.pageFiles = files
+    editForm.value.pageTexts = Array(files.length).fill('')
+  }
+}
+
+function onDriveBlogCover(files) {
+  if (files.length > 0) {
+    const file = files[0]
+    blogForm.value.coverFile = file
+    blogForm.value.coverPreview = URL.createObjectURL(file)
+  }
+}
+
+function onDriveProductImage(files) {
+  if (files.length > 0) {
+    productForm.value.imageFile = files[0]
+  }
 }
 
 function slugify(text) {
@@ -520,6 +992,429 @@ function slugify(text) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '')
+}
+
+// Comic page resize target. 1600px wide @ 0.85 quality is plenty for screen
+// reading (typical viewer width is 720–1200px) and shrinks iPhone/scan-quality
+// originals from ~3-8 MB down to ~150-500 KB, often a 10x+ reduction.
+const COMIC_PAGE_MAX_WIDTH = 1600
+const COMIC_PAGE_QUALITY = 0.85
+
+/**
+ * Returns { blob, contentType, fileName } for a comic page upload, resized to
+ * COMIC_PAGE_MAX_WIDTH if possible. Falls back to the original file (as a
+ * Blob) if resize fails — this happens for formats Canvas can't decode
+ * (e.g. HEIC on non-Safari browsers) or if the image is corrupt.
+ */
+async function prepareComicPageUpload(file) {
+  try {
+    const blob = await resizeImage(file, COMIC_PAGE_MAX_WIDTH, COMIC_PAGE_QUALITY)
+    // Force .jpg extension since resizeImage outputs JPEG regardless of input.
+    const baseName = file.name.replace(/\.[^.]+$/, '') || 'page'
+    return { blob, contentType: 'image/jpeg', fileName: `${baseName}.jpg` }
+  } catch (err) {
+    console.warn(`Resize failed for ${file.name}, uploading original:`, err)
+    return { blob: file, contentType: file.type || 'image/jpeg', fileName: file.name }
+  }
+}
+
+// ----- Cropper modal state -----
+// Single shared modal driven by `cropperState`. Callers open it via
+// openCropper({...}) and pass an onSave callback that decides what to do with
+// the resulting cropped/split files.
+const cropperState = ref({
+  open: false,
+  source: null,
+  mode: 'single',
+  filename: 'page.jpg',
+  title: '',
+  onSave: null
+})
+
+function openCropper({ source, mode = 'single', filename = 'page.jpg', title = '', onSave }) {
+  cropperState.value = { open: true, source, mode, filename, title, onSave }
+}
+
+function closeCropper() {
+  cropperState.value = {
+    open: false, source: null, mode: 'single',
+    filename: 'page.jpg', title: '', onSave: null
+  }
+}
+
+function onCropperSaved(files) {
+  const cb = cropperState.value.onSave
+  closeCropper()
+  if (cb) cb(files)
+}
+
+function fileThumbUrl(file) {
+  if (!file) return ''
+  return URL.createObjectURL(file)
+}
+
+// Cleanup function for revoking thumb URLs when files change. Caller can keep
+// a ref of created URLs and call this; for simplicity we use createObjectURL
+// inline and rely on browser GC, since these are short-lived admin views.
+
+// Crop a *pre-upload* File from form.pageFiles in place.
+function cropPendingPage(index) {
+  const file = form.value.pageFiles[index]
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'single',
+    filename: file.name,
+    title: `Crop page ${index + 1}`,
+    onSave: (out) => {
+      if (!out?.length) return
+      const next = [...form.value.pageFiles]
+      next[index] = out[0]
+      form.value.pageFiles = next
+    }
+  })
+}
+
+// Split a *pre-upload* File into multiple pages, replacing it.
+function splitPendingPage(index) {
+  const file = form.value.pageFiles[index]
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'multi',
+    filename: file.name,
+    title: `Split page ${index + 1} into multiple pages`,
+    onSave: (out) => {
+      if (!out?.length) return
+      const next = [...form.value.pageFiles]
+      next.splice(index, 1, ...out)
+      const nextTexts = [...form.value.pageTexts]
+      const oldText = nextTexts[index] || ''
+      nextTexts.splice(index, 1, oldText, ...Array(out.length - 1).fill(''))
+      form.value.pageFiles = next
+      form.value.pageTexts = nextTexts
+    }
+  })
+}
+
+function removePendingPage(index) {
+  const next = [...form.value.pageFiles]
+  next.splice(index, 1)
+  const nextTexts = [...form.value.pageTexts]
+  nextTexts.splice(index, 1)
+  form.value.pageFiles = next
+  form.value.pageTexts = nextTexts
+}
+
+function cropPendingCover() {
+  const file = form.value.coverFile
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'single',
+    filename: file.name,
+    title: 'Crop cover',
+    onSave: (out) => {
+      if (out?.[0]) form.value.coverFile = out[0]
+    }
+  })
+}
+
+// ----- Edit-form pre-upload crop/split (mirrors the create-form helpers) -----
+function cropPendingEditPage(index) {
+  const file = editForm.value.pageFiles[index]
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'single',
+    filename: file.name,
+    title: `Crop page ${index + 1}`,
+    onSave: (out) => {
+      if (!out?.length) return
+      const next = [...editForm.value.pageFiles]
+      next[index] = out[0]
+      editForm.value.pageFiles = next
+    }
+  })
+}
+
+function splitPendingEditPage(index) {
+  const file = editForm.value.pageFiles[index]
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'multi',
+    filename: file.name,
+    title: `Split page ${index + 1} into multiple pages`,
+    onSave: (out) => {
+      if (!out?.length) return
+      const next = [...editForm.value.pageFiles]
+      next.splice(index, 1, ...out)
+      const nextTexts = [...editForm.value.pageTexts]
+      const oldText = nextTexts[index] || ''
+      nextTexts.splice(index, 1, oldText, ...Array(out.length - 1).fill(''))
+      editForm.value.pageFiles = next
+      editForm.value.pageTexts = nextTexts
+    }
+  })
+}
+
+function removePendingEditPage(index) {
+  const next = [...editForm.value.pageFiles]
+  next.splice(index, 1)
+  const nextTexts = [...editForm.value.pageTexts]
+  nextTexts.splice(index, 1)
+  editForm.value.pageFiles = next
+  editForm.value.pageTexts = nextTexts
+}
+
+function cropPendingEditCover() {
+  const file = editForm.value.coverFile
+  if (!file) return
+  openCropper({
+    source: file,
+    mode: 'single',
+    filename: file.name,
+    title: 'Crop cover',
+    onSave: (out) => {
+      if (out?.[0]) editForm.value.coverFile = out[0]
+    }
+  })
+}
+
+// ----- Editing an *already-uploaded* page of an existing comic -----
+const editingPageBusy = ref({ comicId: null, index: null, kind: null })
+
+async function cropExistingPage(comic, index) {
+  const url = comic.imageUrls?.[index]
+  if (!url) return
+  openCropper({
+    source: url,
+    mode: 'single',
+    filename: `page_${index + 1}.jpg`,
+    title: `Crop page ${index + 1} of "${comic.title}"`,
+    onSave: async (out) => {
+      if (!out?.length) return
+      editingPageBusy.value = { comicId: comic.id, index, kind: 'crop' }
+      try {
+        const prepared = await prepareComicPageUpload(out[0])
+        const newPath = `comics/${comic.id}/edited_${Date.now()}_p${index + 1}_${prepared.fileName}`
+        const sRef = storageRef(storage, newPath)
+        await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
+        const newUrl = await getDownloadURL(sRef)
+
+        const nextUrls = [...comic.imageUrls]
+        nextUrls[index] = newUrl
+        const updates = { imageUrls: nextUrls }
+        // If we just replaced the cover (index 0), update cover + regenerate
+        // the thumbnail too — otherwise the list view will keep showing the
+        // pre-crop thumbnail.
+        if (index === 0) {
+          updates.coverUrl = newUrl
+          try {
+            const thumbBlob = await resizeImage(out[0])
+            const thumbPath = `comics/${comic.id}/thumb_cover_${Date.now()}.jpg`
+            const thumbRef = storageRef(storage, thumbPath)
+            await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
+            updates.thumbnailUrl = await getDownloadURL(thumbRef)
+          } catch (err) {
+            console.error('Thumbnail regenerate failed:', err)
+          }
+        }
+        await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+        // Reflect locally so the admin list re-renders without a reload
+        comic.imageUrls = nextUrls
+        if (updates.coverUrl) comic.coverUrl = updates.coverUrl
+        if (updates.thumbnailUrl) comic.thumbnailUrl = updates.thumbnailUrl
+      } catch (err) {
+        console.error('Crop save failed:', err)
+        alert('Could not save crop: ' + (err.message || err))
+      } finally {
+        editingPageBusy.value = { comicId: null, index: null, kind: null }
+      }
+    }
+  })
+}
+
+// ----- Backfill: resize already-uploaded comic images in place -----
+// Skip images smaller than this threshold (likely already resized). 600 KB
+// is a comfortable cutoff: a 1600px-wide JPEG at 0.85 quality is typically
+// 150-500 KB; anything noticeably bigger is worth reprocessing.
+const BACKFILL_SKIP_THRESHOLD_BYTES = 600 * 1024
+// Only commit the resize if the new file is at least this much smaller,
+// otherwise we'd churn storage for no real benefit.
+const BACKFILL_MIN_SHRINK_RATIO = 0.85
+
+const backfill = ref({
+  confirmOpen: false,
+  running: false,
+  cancelRequested: false,
+  done: false,
+  processed: 0,
+  totalImages: 0,
+  resized: 0,
+  skipped: 0,
+  failed: 0,
+  currentTitle: '',
+  error: ''
+})
+
+async function runBackfill() {
+  if (backfill.value.running) return
+  backfill.value = {
+    confirmOpen: true,
+    running: true,
+    cancelRequested: false,
+    done: false,
+    processed: 0,
+    totalImages: adminComics.value.reduce((n, c) => n + (c.imageUrls?.length || 0), 0),
+    resized: 0,
+    skipped: 0,
+    failed: 0,
+    currentTitle: '',
+    error: ''
+  }
+  try {
+    for (const comic of adminComics.value) {
+      if (backfill.value.cancelRequested) break
+      const urls = comic.imageUrls || []
+      if (!urls.length) continue
+      backfill.value.currentTitle = comic.title || '(untitled)'
+      const nextUrls = [...urls]
+      let changed = false
+      for (let i = 0; i < urls.length; i++) {
+        if (backfill.value.cancelRequested) break
+        const url = urls[i]
+        try {
+          const newUrl = await resizeRemoteImageInPlace(url, comic.id, i)
+          if (newUrl && newUrl !== url) {
+            nextUrls[i] = newUrl
+            changed = true
+            backfill.value.resized++
+          } else if (newUrl === null) {
+            backfill.value.skipped++
+          }
+        } catch (err) {
+          console.error(`Backfill failed for comic ${comic.id} page ${i + 1}:`, err)
+          backfill.value.failed++
+        } finally {
+          backfill.value.processed++
+        }
+      }
+      if (changed) {
+        const updates = { imageUrls: nextUrls }
+        if (nextUrls[0] && nextUrls[0] !== comic.coverUrl) {
+          updates.coverUrl = nextUrls[0]
+        }
+        try {
+          await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+          comic.imageUrls = nextUrls
+          if (updates.coverUrl) comic.coverUrl = updates.coverUrl
+        } catch (err) {
+          console.error('Backfill: failed to update Firestore for', comic.id, err)
+          backfill.value.error = `Could not save updates for "${comic.title}". Previous comics may still be partially updated.`
+        }
+      }
+    }
+    backfill.value.done = true
+  } catch (err) {
+    backfill.value.error = err.message || 'Backfill failed'
+  } finally {
+    backfill.value.running = false
+    backfill.value.currentTitle = ''
+  }
+}
+
+/**
+ * Downloads `url` as a blob, resizes via prepareComicPageUpload, and re-uploads
+ * to a fresh path. Returns:
+ *   - the new download URL if the image was resized and the new copy is at
+ *     least BACKFILL_MIN_SHRINK_RATIO smaller than the original;
+ *   - the original URL (string) if no resize was needed because the file is
+ *     already small or didn't shrink enough — caller treats this as "skipped";
+ *   - throws on hard failures (network/CORS).
+ *
+ * Old files in Storage are intentionally left in place so we never have a
+ * window where Firestore points at a deleted object. They can be cleared via
+ * a separate cleanup if storage cost becomes an issue.
+ */
+async function resizeRemoteImageInPlace(url, comicId, pageIndex) {
+  const res = await fetch(url, { mode: 'cors' })
+  if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`)
+  const origBlob = await res.blob()
+  if (origBlob.size <= BACKFILL_SKIP_THRESHOLD_BYTES) {
+    return null
+  }
+  // Wrap as a File so resizeImage's existing path (which expects a File-like
+  // with .name) keeps working.
+  const guessedName = (decodeURIComponent(url).split('/').pop() || `page_${pageIndex + 1}`).split('?')[0]
+  const fileLike = new File([origBlob], guessedName, { type: origBlob.type || 'image/jpeg' })
+  const prepared = await prepareComicPageUpload(fileLike)
+  // If the canvas couldn't resize (HEIC etc.), prepared.blob is the original — bail.
+  if (prepared.blob === fileLike) return null
+  if (prepared.blob.size > origBlob.size * BACKFILL_MIN_SHRINK_RATIO) {
+    return null
+  }
+  const newPath = `comics/${comicId}/resized_${Date.now()}_p${pageIndex + 1}_${prepared.fileName}`
+  const sRef = storageRef(storage, newPath)
+  await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
+  return await getDownloadURL(sRef)
+}
+
+async function splitExistingPage(comic, index) {
+  const url = comic.imageUrls?.[index]
+  if (!url) return
+  openCropper({
+    source: url,
+    mode: 'multi',
+    filename: `page_${index + 1}.jpg`,
+    title: `Split page ${index + 1} of "${comic.title}" into multiple pages`,
+    onSave: async (out) => {
+      if (!out?.length) return
+      editingPageBusy.value = { comicId: comic.id, index, kind: 'split' }
+      try {
+        const newUrls = []
+        for (let i = 0; i < out.length; i++) {
+          const prepared = await prepareComicPageUpload(out[i])
+          const path = `comics/${comic.id}/split_${Date.now()}_p${index + 1}_${i + 1}_${prepared.fileName}`
+          const sRef = storageRef(storage, path)
+          await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
+          newUrls.push(await getDownloadURL(sRef))
+        }
+        const nextUrls = [...comic.imageUrls]
+        nextUrls.splice(index, 1, ...newUrls)
+
+        const nextTexts = [...(comic.pageTexts || comic.imageUrls.map(() => ''))]
+        const oldText = nextTexts[index] || ''
+        nextTexts.splice(index, 1, oldText, ...Array(newUrls.length - 1).fill(''))
+
+        const updates = { imageUrls: nextUrls, pageTexts: nextTexts }
+        // If the split happened at the cover position, repoint cover + thumb.
+        if (index === 0 && newUrls[0]) {
+          updates.coverUrl = newUrls[0]
+          try {
+            const thumbBlob = await resizeImage(out[0])
+            const thumbPath = `comics/${comic.id}/thumb_cover_${Date.now()}.jpg`
+            const thumbRef = storageRef(storage, thumbPath)
+            await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
+            updates.thumbnailUrl = await getDownloadURL(thumbRef)
+          } catch (err) {
+            console.error('Thumbnail regenerate failed:', err)
+          }
+        }
+        await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+        comic.imageUrls = nextUrls
+        comic.pageTexts = nextTexts
+        if (updates.coverUrl) comic.coverUrl = updates.coverUrl
+        if (updates.thumbnailUrl) comic.thumbnailUrl = updates.thumbnailUrl
+      } catch (err) {
+        console.error('Split save failed:', err)
+        alert('Could not save split: ' + (err.message || err))
+      } finally {
+        editingPageBusy.value = { comicId: null, index: null, kind: null }
+      }
+    }
+  })
 }
 
 async function uploadComic() {
@@ -541,9 +1436,10 @@ async function uploadComic() {
 
     for (let i = 0; i < filesToUpload.length; i++) {
       const file = filesToUpload[i]
-      const path = `comics/${comicId}/${file.name}`
+      const prepared = await prepareComicPageUpload(file)
+      const path = `comics/${comicId}/${prepared.fileName}`
       const ref = storageRef(storage, path)
-      await uploadBytes(ref, file)
+      await uploadBytes(ref, prepared.blob, { contentType: prepared.contentType })
       const url = await getDownloadURL(ref)
       imageUrls.push(url)
     }
@@ -563,6 +1459,11 @@ async function uploadComic() {
       }
     }
 
+    const pt = (form.value.pageTexts || []).map(t => (t || '').trim())
+    const hasSeparateCover = coverFile && coverFile !== form.value.pageFiles[0]
+    const pageTexts = hasSeparateCover ? ['', ...pt] : pt
+    const pageTextsFinal = pageTexts.length === imageUrls.length ? pageTexts : imageUrls.map(() => '')
+
     await addDoc(collection(db, 'comics'), {
       title: form.value.title.trim(),
       description: form.value.description.trim() || null,
@@ -570,11 +1471,12 @@ async function uploadComic() {
       coverUrl,
       thumbnailUrl,
       imageUrls,
+      pageTexts: pageTextsFinal,
       createdAt: serverTimestamp()
     })
 
     uploadSuccess.value = 'Comic uploaded!'
-    form.value = { title: '', description: '', coverFile: null, pageFiles: [] }
+    form.value = { title: '', description: '', coverFile: null, pageFiles: [], pageTexts: [] }
     loadAdminComics()
     setTimeout(() => { showUpload.value = false; uploadSuccess.value = '' }, 1500)
   } catch (err) {
@@ -589,7 +1491,7 @@ async function saveSiteText() {
   savingSiteText.value = true
   siteTextSuccess.value = ''
   try {
-    await saveSiteSettings(siteForm.value)
+    await saveSiteSettings({ ...siteForm.value, homeSections: homeSections.value })
     siteTextSuccess.value = 'Site text saved!'
     setTimeout(() => (siteTextSuccess.value = ''), 3000)
   } catch (err) {
@@ -706,13 +1608,20 @@ async function sendNewsletter() {
   }
 }
 
+function editFormPageCount(comic) {
+  if (editForm.value.pageFiles.length > 0) return editForm.value.pageFiles.length
+  return comic?.imageUrls?.length || 0
+}
+
 function startEdit(comic) {
   editingId.value = comic.id
+  const texts = comic.pageTexts || comic.imageUrls?.map(() => '') || []
   editForm.value = {
     title: comic.title || '',
     description: comic.description || '',
     coverFile: null,
-    pageFiles: []
+    pageFiles: [],
+    pageTexts: [...texts]
   }
 }
 
@@ -725,7 +1634,9 @@ function onEditCoverChange(e) {
 }
 
 function onEditPagesChange(e) {
-  editForm.value.pageFiles = e.target.files ? Array.from(e.target.files) : []
+  const files = e.target.files ? Array.from(e.target.files) : []
+  editForm.value.pageFiles = files
+  editForm.value.pageTexts = Array(files.length).fill('')
 }
 
 async function saveEdit(comicId) {
@@ -750,9 +1661,10 @@ async function saveEdit(comicId) {
         : editForm.value.pageFiles
 
       for (const file of filesToUpload) {
-        const path = `comics/${storageId}/${file.name}`
+        const prepared = await prepareComicPageUpload(file)
+        const path = `comics/${storageId}/${prepared.fileName}`
         const sRef = storageRef(storage, path)
-        await uploadBytes(sRef, file)
+        await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
         const url = await getDownloadURL(sRef)
         imageUrls.push(url)
       }
@@ -760,6 +1672,11 @@ async function saveEdit(comicId) {
       if (imageUrls.length > 0) {
         updates.imageUrls = imageUrls
         updates.coverUrl = imageUrls[0]
+
+        const pt = (editForm.value.pageTexts || []).map(t => (t || '').trim())
+        const hasSeparateCover = coverFile && coverFile !== editForm.value.pageFiles[0]
+        const pageTexts = hasSeparateCover ? ['', ...pt] : pt
+        updates.pageTexts = pageTexts.length === imageUrls.length ? pageTexts : imageUrls.map(() => '')
 
         const thumbSource = editForm.value.coverFile || editForm.value.pageFiles[0]
         if (thumbSource) {
@@ -774,6 +1691,11 @@ async function saveEdit(comicId) {
           }
         }
       }
+    } else {
+      const comic = adminComics.value.find((c) => c.id === comicId)
+      const urls = comic?.imageUrls || []
+      const pt = (editForm.value.pageTexts || []).map(t => (t || '').trim())
+      updates.pageTexts = urls.length > 0 ? pt.slice(0, urls.length).concat(Array(Math.max(0, urls.length - pt.length)).fill('')) : []
     }
 
     await updateDoc(firestoreDoc(db, 'comics', comicId), updates)
@@ -788,9 +1710,9 @@ async function saveEdit(comicId) {
 }
 
 async function deleteComic(comic) {
-  if (!confirm(`Delete "${comic.title}"? This cannot be undone.`)) return
+  if (!confirm(`Move "${comic.title}" to trash?`)) return
   try {
-    await deleteDoc(firestoreDoc(db, 'comics', comic.id))
+    await updateDoc(firestoreDoc(db, 'comics', comic.id), { deletedAt: serverTimestamp() })
     loadAdminComics()
   } catch (err) {
     console.error('Delete error:', err)
@@ -806,10 +1728,9 @@ async function loadAdminComics() {
       orderBy('createdAt', 'desc')
     )
     const snapshot = await getDocs(q)
-    adminComics.value = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data()
-    }))
+    adminComics.value = snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .filter(c => !c.deletedAt)
   } catch (err) {
     console.error('Error loading comics:', err)
   } finally {
@@ -871,7 +1792,9 @@ async function openShop() {
   try {
     const q = query(collection(db, 'products'), orderBy('createdAt', 'desc'))
     const snap = await getDocs(q)
-    shopProducts.value = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    shopProducts.value = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(p => !p.deletedAt)
   } catch (err) {
     console.error('Error loading products:', err)
   } finally {
@@ -950,20 +1873,13 @@ function cancelProductEdit() {
 }
 
 async function deleteProduct(p) {
-  if (!confirm(`Delete "${p.title}"?`)) return
+  if (!confirm(`Move "${p.title}" to trash?`)) return
   try {
-    await deleteDoc(firestoreDoc(db, 'products', p.id))
-    try {
-      const folder = storageRef(storage, `products/${p.id}`)
-      const list = await listAll(folder)
-      await Promise.all(list.items.map(item => deleteObject(item)))
-    } catch (storageErr) {
-      console.warn('Could not delete product images:', storageErr)
-    }
+    await updateDoc(firestoreDoc(db, 'products', p.id), { deletedAt: serverTimestamp() })
     shopProducts.value = shopProducts.value.filter(x => x.id !== p.id)
   } catch (err) {
     console.error('Delete product error:', err)
-    alert('Failed to delete: ' + err.message)
+    alert('Failed to move to trash: ' + err.message)
   }
 }
 
@@ -975,7 +1891,9 @@ async function openBlog() {
   try {
     const q = query(collection(db, 'posts'), orderBy('createdAt', 'desc'))
     const snap = await getDocs(q)
-    blogPosts.value = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    blogPosts.value = snap.docs
+      .map(d => ({ id: d.id, ...d.data() }))
+      .filter(p => !p.deletedAt)
   } catch (err) {
     console.error('Error loading blog posts:', err)
   } finally {
@@ -1093,19 +2011,104 @@ async function saveBlogPost() {
 }
 
 async function deleteBlogPost(post) {
-  if (!confirm(`Delete "${post.title}"?`)) return
+  if (!confirm(`Move "${post.title}" to trash?`)) return
   try {
-    await deleteDoc(firestoreDoc(db, 'posts', post.id))
-    try {
-      const folder = storageRef(storage, `blog/${post.id}`)
-      const list = await listAll(folder)
-      await Promise.all(list.items.map(item => deleteObject(item)))
-    } catch (storageErr) {
-      console.warn('Could not delete blog images:', storageErr)
-    }
+    await updateDoc(firestoreDoc(db, 'posts', post.id), { deletedAt: serverTimestamp() })
     blogPosts.value = blogPosts.value.filter(x => x.id !== post.id)
   } catch (err) {
     console.error('Delete blog post error:', err)
+    alert('Failed to move to trash: ' + err.message)
+  }
+}
+
+async function openTrash() {
+  showTrash.value = true
+  trashLoading.value = true
+  trashItems.value = []
+  try {
+    const [comicsSnap, postsSnap, productsSnap] = await Promise.all([
+      getDocs(query(collection(db, 'comics'), orderBy('createdAt', 'desc'))),
+      getDocs(query(collection(db, 'posts'), orderBy('createdAt', 'desc'))),
+      getDocs(query(collection(db, 'products'), orderBy('createdAt', 'desc')))
+    ])
+    const items = []
+    comicsSnap.docs.forEach(d => {
+      const data = d.data()
+      if (data.deletedAt) items.push({ id: d.id, collection: 'comics', type: 'Comic', title: data.title, deletedAt: data.deletedAt, data })
+    })
+    postsSnap.docs.forEach(d => {
+      const data = d.data()
+      if (data.deletedAt) items.push({ id: d.id, collection: 'posts', type: 'Blog Post', title: data.title, deletedAt: data.deletedAt, data })
+    })
+    productsSnap.docs.forEach(d => {
+      const data = d.data()
+      if (data.deletedAt) items.push({ id: d.id, collection: 'products', type: 'Product', title: data.title, deletedAt: data.deletedAt, data })
+    })
+    items.sort((a, b) => {
+      const ta = a.deletedAt?.toDate?.() ?? new Date(0)
+      const tb = b.deletedAt?.toDate?.() ?? new Date(0)
+      return tb - ta
+    })
+    trashItems.value = items
+  } catch (err) {
+    console.error('Error loading trash:', err)
+  } finally {
+    trashLoading.value = false
+  }
+}
+
+function trashAge(item) {
+  if (!item.deletedAt?.toDate) return ''
+  const deleted = item.deletedAt.toDate()
+  const days = Math.floor((Date.now() - deleted.getTime()) / 86400000)
+  if (days === 0) return 'Today'
+  if (days === 1) return '1 day ago'
+  return `${days} days ago`
+}
+
+async function restoreItem(item) {
+  try {
+    await updateDoc(firestoreDoc(db, item.collection, item.id), { deletedAt: null })
+    trashItems.value = trashItems.value.filter(t => !(t.id === item.id && t.collection === item.collection))
+    loadAdminComics()
+  } catch (err) {
+    console.error('Restore error:', err)
+    alert('Failed to restore: ' + err.message)
+  }
+}
+
+async function permanentlyDelete(item) {
+  if (!confirm(`Permanently delete "${item.title}"? This cannot be undone.`)) return
+  try {
+    await deleteDoc(firestoreDoc(db, item.collection, item.id))
+    if (item.collection === 'comics') {
+      try {
+        const id = item.data.slug || item.id
+        const folder = storageRef(storage, `comics/`)
+        const list = await listAll(folder)
+        for (const prefix of list.prefixes) {
+          if (prefix.name.startsWith('comic_')) {
+            const files = await listAll(prefix)
+            await Promise.all(files.items.map(f => deleteObject(f)))
+          }
+        }
+      } catch (e) { console.warn('Could not clean up comic storage:', e) }
+    } else if (item.collection === 'posts') {
+      try {
+        const folder = storageRef(storage, `blog/${item.id}`)
+        const list = await listAll(folder)
+        await Promise.all(list.items.map(f => deleteObject(f)))
+      } catch (e) { console.warn('Could not clean up blog storage:', e) }
+    } else if (item.collection === 'products') {
+      try {
+        const folder = storageRef(storage, `products/${item.id}`)
+        const list = await listAll(folder)
+        await Promise.all(list.items.map(f => deleteObject(f)))
+      } catch (e) { console.warn('Could not clean up product storage:', e) }
+    }
+    trashItems.value = trashItems.value.filter(t => !(t.id === item.id && t.collection === item.collection))
+  } catch (err) {
+    console.error('Permanent delete error:', err)
     alert('Failed to delete: ' + err.message)
   }
 }
@@ -1524,6 +2527,128 @@ async function deleteBlogPost(post) {
   cursor: not-allowed;
 }
 
+.upload-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.upload-row label {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.page-texts-section {
+  margin: 1rem 0;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.04);
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+}
+
+.page-texts-label {
+  display: block;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+  margin-bottom: 0.75rem;
+}
+
+.page-text-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.page-text-num {
+  min-width: 4.5rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+.page-text-input {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  border: 2px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.comics-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+}
+
+.comics-section-header h2 {
+  margin: 0;
+}
+
+.pending-page-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+  margin-bottom: 0.5rem;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.pending-page-row:last-child {
+  margin-bottom: 0;
+}
+
+.pending-page-thumb {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--color-border);
+  background: #fafafa;
+  flex-shrink: 0;
+}
+
+.pending-page-label {
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--color-accent);
+  white-space: nowrap;
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pending-page-row .page-text-input {
+  flex: 1;
+  min-width: 8rem;
+}
+
+.pending-page-row .action-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .pending-page-row {
+    flex-wrap: wrap;
+  }
+  .pending-page-label {
+    max-width: none;
+  }
+  .pending-page-row .page-text-input {
+    flex-basis: 100%;
+    order: 5;
+  }
+}
+
 .hint {
   font-size: 0.9rem;
   color: var(--color-accent);
@@ -1728,5 +2853,423 @@ async function deleteBlogPost(post) {
 .blog-status-badge.scheduled {
   background: #fff3cd;
   color: #856404;
+}
+
+.trash-type-badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border-radius: 4px;
+  margin-right: 0.5rem;
+  background: #f0f0f0;
+  color: #666;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* ----- Vertical-menu admin shell ----- */
+.admin-layout {
+  display: flex;
+  gap: 1.5rem;
+  align-items: flex-start;
+}
+
+.admin-sidebar {
+  position: sticky;
+  top: 1rem;
+  flex: 0 0 220px;
+  width: 220px;
+  align-self: flex-start;
+  background: var(--color-paper);
+  border: 3px solid var(--color-border);
+  border-radius: 10px;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sidebar-brand {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.sidebar-brand-text {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  letter-spacing: 1px;
+  line-height: 1.1;
+}
+
+.sidebar-brand-sub {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-accent);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.sidebar-group-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-accent);
+  margin: 0.75rem 0 0.15rem;
+}
+
+.sidebar-link {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  width: 100%;
+  padding: 0.5rem 0.6rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--color-ink);
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.sidebar-link:hover {
+  background: var(--color-bg);
+}
+
+.sidebar-link.active {
+  background: var(--color-accent);
+  color: var(--color-paper);
+}
+
+.sidebar-link.active .btn-badge {
+  background: var(--color-paper);
+  color: var(--color-accent);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 2px solid var(--color-border);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.sidebar-user {
+  font-size: 0.8rem;
+  color: var(--color-accent);
+  word-break: break-all;
+}
+
+.admin-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin-panel {
+  background: var(--color-paper);
+  border: 3px solid var(--color-border);
+  border-radius: 10px;
+  padding: 1.5rem;
+}
+
+.panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.25rem;
+  padding-bottom: 0.75rem;
+  border-bottom: 2px solid var(--color-border);
+}
+
+.panel-header h2 {
+  margin: 0;
+  font-size: 1.4rem;
+}
+
+.panel-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.dash-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 1rem;
+}
+
+.dash-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  align-items: flex-start;
+  padding: 1.25rem;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+  font-family: var(--font-body);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.dash-card:hover {
+  border-color: var(--color-accent);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+}
+
+.dash-card-num {
+  font-family: var(--font-display);
+  font-size: 2rem;
+  line-height: 1;
+}
+
+.dash-card-label {
+  font-weight: 700;
+  color: var(--color-accent);
+}
+
+/* comics-section already has card chrome; avoid double margin as a panel */
+.admin-panel.comics-section {
+  margin-bottom: 0;
+}
+
+/* ----- Theme panel ----- */
+.theme-section {
+  margin-bottom: 1.5rem;
+}
+
+.theme-section-label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--color-accent);
+  margin-bottom: 0.6rem;
+}
+
+.theme-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.theme-preset {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.9rem;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+
+.theme-preset:hover {
+  border-color: var(--color-accent);
+}
+
+.theme-preset-swatches {
+  display: inline-flex;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+}
+
+.theme-preset-swatches span {
+  width: 14px;
+  height: 18px;
+}
+
+.theme-preset--custom {
+  padding-right: 0.4rem;
+}
+
+.theme-preset-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 0.15rem;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: #c0392b;
+  border-radius: 50%;
+}
+
+.theme-preset-del:hover {
+  background: #c0392b;
+  color: #fff;
+}
+
+.theme-save-preset {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.theme-save-preset input {
+  flex: 1;
+  min-width: 160px;
+  padding: 0.45rem 0.6rem;
+  font-family: var(--font-body);
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.theme-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 0.75rem;
+}
+
+.theme-color {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.theme-color input[type='color'] {
+  width: 44px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: none;
+  cursor: pointer;
+}
+
+.theme-fonts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 0.75rem;
+}
+
+.theme-size {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.theme-size input[type='range'] {
+  flex: 1;
+  max-width: 360px;
+}
+
+.theme-size-val {
+  font-weight: 700;
+  min-width: 3rem;
+}
+
+.theme-font {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.theme-font select {
+  padding: 0.5rem 0.6rem;
+  font-family: var(--font-body);
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-paper);
+}
+
+.theme-preview {
+  padding: 1.5rem;
+  background: var(--color-paper);
+  border: 3px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.theme-preview-title {
+  font-family: var(--font-display);
+  font-size: 1.8rem;
+  letter-spacing: 1px;
+  margin: 0 0 0.5rem;
+  color: var(--color-ink);
+}
+
+.theme-preview-body {
+  font-family: var(--font-body);
+  margin: 0 0 1rem;
+  color: var(--color-ink);
+}
+
+.theme-preview-btns {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.theme-preview-accent {
+  padding: 0.5rem 1rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  background: var(--color-accent);
+  color: var(--color-paper);
+  border: none;
+  border-radius: 6px;
+  cursor: default;
+}
+
+.theme-preview-chip {
+  padding: 0.4rem 0.8rem;
+  font-weight: 700;
+  font-size: 0.85rem;
+  color: var(--color-accent);
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+}
+
+/* Home layout editing now lives in components/admin/HomeLayoutEditor.vue */
+
+@media (max-width: 768px) {
+  .admin-layout {
+    flex-direction: column;
+  }
+  .admin-sidebar {
+    position: static;
+    width: 100%;
+    flex-basis: auto;
+  }
+  .sidebar-nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .sidebar-group-label {
+    flex-basis: 100%;
+    margin: 0.5rem 0 0;
+  }
 }
 </style>

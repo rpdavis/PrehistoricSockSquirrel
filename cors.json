@@ -1,0 +1,19 @@
+[
+  {
+    "origin": [
+      "https://prehistoricsocksquirrel.com",
+      "https://www.prehistoricsocksquirrel.com",
+      "https://prehistoric-sock-squirrel.web.app",
+      "https://prehistoric-sock-squirrel.firebaseapp.com"
+    ],
+    "method": ["GET", "HEAD"],
+    "responseHeader": [
+      "Content-Type",
+      "Content-Length",
+      "Content-Range",
+      "Accept-Ranges",
+      "Cache-Control"
+    ],
+    "maxAgeSeconds": 3600
+  }
+]

@@ -14,15 +14,41 @@
       </div>
 
       <div class="comic-pages">
-        <img
+        <div
           v-for="(url, i) in comic.imageUrls"
           :key="i"
-          :src="url"
-          :alt="`Page ${i + 1}`"
-          class="comic-page"
-          loading="lazy"
-        />
+          class="comic-page-block"
+        >
+          <img
+            :src="url"
+            :alt="`Page ${i + 1}`"
+            class="comic-page"
+            loading="lazy"
+            role="button"
+            tabindex="0"
+            @click="openLightbox(url)"
+            @keydown.enter="openLightbox(url)"
+          />
+          <p v-if="(comic.pageTexts || [])[i]" class="comic-page-text">{{ (comic.pageTexts || [])[i] }}</p>
+        </div>
       </div>
+
+      <!-- Lightbox for enlarged view -->
+      <Teleport to="body">
+        <div
+          v-if="lightboxUrl"
+          class="lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Enlarged comic page"
+          @click.self="closeLightbox"
+        >
+          <button ref="lightboxCloseRef" class="lightbox-close" aria-label="Close" @click="closeLightbox">&times;</button>
+          <div class="lightbox-img-wrap">
+            <img :src="lightboxUrl" :alt="lightboxUrl ? 'Enlarged page' : ''" class="lightbox-img" />
+          </div>
+        </div>
+      </Teleport>
 
       <nav class="comic-nav">
         <router-link v-if="prevComic" :to="`/comics/${prevComic.slug || prevComic.id}`" class="nav-btn">← Previous Comic</router-link>
@@ -39,10 +65,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, onMounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { db } from '@/firebase'
-import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy } from 'firebase/firestore'
+import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy, limit } from 'firebase/firestore'
 
 const route = useRoute()
 const comic = ref(null)
@@ -50,8 +76,29 @@ const prevComic = ref(null)
 const nextComic = ref(null)
 const loading = ref(true)
 const copied = ref(false)
+const lightboxUrl = ref(null)
+const lightboxCloseRef = ref(null)
 
 onMounted(() => loadComic())
+
+watch(lightboxUrl, (url) => {
+  if (url) {
+    const onEscape = (e) => {
+      if (e.key === 'Escape') closeLightbox()
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }
+})
+
+function openLightbox(url) {
+  lightboxUrl.value = url
+  nextTick(() => lightboxCloseRef.value?.focus())
+}
+
+function closeLightbox() {
+  lightboxUrl.value = null
+}
 
 watch(() => route.params.slug, () => loadComic())
 
@@ -69,13 +116,14 @@ async function loadComic() {
     const snapshot = await getDocs(q)
     if (!snapshot.empty) {
       const d = snapshot.docs[0]
-      comic.value = { id: d.id, ...d.data() }
+      const data = d.data()
+      if (!data.deletedAt) comic.value = { id: d.id, ...data }
     } else {
-      // Fallback: try loading by document ID
       const docRef = firestoreDoc(db, 'comics', slug)
       const docSnap = await getDoc(docRef)
       if (docSnap.exists()) {
-        comic.value = { id: docSnap.id, ...docSnap.data() }
+        const data = docSnap.data()
+        if (!data.deletedAt) comic.value = { id: docSnap.id, ...data }
       }
     }
     // Load prev/next comics
@@ -90,13 +138,37 @@ async function loadComic() {
 }
 
 async function loadAdjacentComics() {
+  // The list view sorts by createdAt desc, so:
+  //   prevComic = the immediately-newer comic (createdAt > current)
+  //   nextComic = the immediately-older comic (createdAt < current)
+  // We fetch a small buffer (limit 5) so we can skip soft-deleted ones in JS
+  // without needing a composite index on (deletedAt, createdAt).
   try {
-    const allQ = query(collection(db, 'comics'), orderBy('createdAt', 'desc'))
-    const allSnap = await getDocs(allQ)
-    const all = allSnap.docs.map(d => ({ id: d.id, ...d.data() }))
-    const idx = all.findIndex(c => c.id === comic.value.id)
-    prevComic.value = idx > 0 ? all[idx - 1] : null
-    nextComic.value = idx < all.length - 1 ? all[idx + 1] : null
+    const current = comic.value
+    if (!current?.createdAt) return
+    const [newerSnap, olderSnap] = await Promise.all([
+      getDocs(query(
+        collection(db, 'comics'),
+        where('createdAt', '>', current.createdAt),
+        orderBy('createdAt', 'asc'),
+        limit(5)
+      )),
+      getDocs(query(
+        collection(db, 'comics'),
+        where('createdAt', '<', current.createdAt),
+        orderBy('createdAt', 'desc'),
+        limit(5)
+      ))
+    ])
+    const firstLive = (snap) => {
+      for (const d of snap.docs) {
+        const data = d.data()
+        if (!data.deletedAt) return { id: d.id, ...data }
+      }
+      return null
+    }
+    prevComic.value = firstLive(newerSnap)
+    nextComic.value = firstLive(olderSnap)
   } catch (err) {
     console.error('Error loading adjacent comics:', err)
   }
@@ -170,11 +242,24 @@ function formatDate(timestamp) {
   margin-bottom: 1.5rem;
 }
 
+.comic-page-block {
+  margin-bottom: 1rem;
+}
+
 .comic-page {
   width: 100%;
   height: auto;
   border-radius: 4px;
   border: 2px solid var(--color-border);
+  cursor: zoom-in;
+}
+
+.comic-page-text {
+  margin: 0.5rem 0 0;
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--color-accent);
+  font-style: italic;
 }
 
 .share-bar {
@@ -219,5 +304,64 @@ function formatDate(timestamp) {
 .comic-date {
   font-size: 0.9rem;
   color: var(--color-border);
+}
+
+/* Lightbox overlay */
+.lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(70, 45, 25, 0.96);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  cursor: zoom-out;
+}
+
+.lightbox-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  font-size: 2rem;
+  line-height: 1;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 50%;
+  color: var(--color-ink);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.lightbox-close:hover {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-paper);
+}
+
+.lightbox-img-wrap {
+  max-width: min(1400px, 95vw);
+  width: 95vw;
+  max-height: 95vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Force image to scale up to fill viewport – much bigger than inline view */
+.lightbox-img {
+  width: 100%;
+  height: auto;
+  max-height: 95vh;
+  object-fit: contain;
+  border-radius: 4px;
+  border: 2px solid var(--color-border);
+  cursor: default;
 }
 </style>

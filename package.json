@@ -8,6 +8,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "cropperjs": "^1.6.2",
     "firebase": "^10.11.1",
     "trix": "^2.1.16",
     "vue": "^3.4.21",

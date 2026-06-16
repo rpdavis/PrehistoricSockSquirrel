@@ -8,7 +8,7 @@ import Trix from 'trix'
 document.addEventListener('trix-before-initialize', () => {
   if (Trix?.config?.dompurify) {
     Trix.config.dompurify.ADD_TAGS = [...(Trix.config.dompurify.ADD_TAGS || []), 'iframe']
-    Trix.config.dompurify.ADD_ATTR = [...(Trix.config.dompurify.ADD_ATTR || []), 'allow', 'allowfullscreen', 'frameborder', 'src', 'width', 'height', 'title']
+    Trix.config.dompurify.ADD_ATTR = [...(Trix.config.dompurify.ADD_ATTR || []), 'allow', 'allowfullscreen', 'frameborder', 'src', 'width', 'height', 'title', 'class', 'alt']
   }
 })
 
