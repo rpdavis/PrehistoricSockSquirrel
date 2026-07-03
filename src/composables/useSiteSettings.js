@@ -14,6 +14,8 @@ const defaults = {
   siteName: 'Prehistoric Sock Squirrel',
   heroTitle: 'Prehistoric Sock Squirrel',
   heroSubtitle: 'Comics from the depths of time. A squirrel, a sock, and stories that never get old.',
+  heroImageUrl: '',
+  heroImagePlacement: 'none',
   emptyComicsMessage: 'No comics yet. Check back soon!',
   subscribeIntro: 'Get notified when new comics drop. No spam, just squirrels and socks.',
   subscribeSuccessMessage: "Thanks for subscribing! We'll be in touch.",

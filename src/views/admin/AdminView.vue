@@ -199,6 +199,34 @@
             <label>Site name (header & footer) <input v-model="siteForm.siteName" type="text" /></label>
             <label>Hero title <input v-model="siteForm.heroTitle" type="text" /></label>
             <label>Hero subtitle <textarea v-model="siteForm.heroSubtitle" rows="2"></textarea></label>
+
+            <span class="theme-section-label">Hero image</span>
+            <label>
+              Image placement
+              <select v-model="siteForm.heroImagePlacement">
+                <option value="none">No image</option>
+                <option value="full">Full header (hide title &amp; subtitle on home page)</option>
+                <option value="left">Left of subtitle</option>
+                <option value="right">Right of subtitle</option>
+              </select>
+            </label>
+            <p v-if="siteForm.heroImagePlacement === 'full'" class="hint">
+              On the home page, only the image shows in the hero — title and subtitle are hidden until you change placement.
+            </p>
+            <div v-if="siteForm.heroImagePlacement !== 'none'" class="hero-image-admin">
+              <div class="upload-row">
+                <label>
+                  Hero image
+                  <input type="file" accept="image/*" @change="onHeroImageChange" />
+                </label>
+                <DrivePickerBtn label="Image from Drive" @picked="onDriveHeroImage" />
+              </div>
+              <div v-if="heroImagePreview" class="hero-image-preview-row">
+                <img :src="heroImagePreview" alt="Hero preview" class="hero-image-preview-thumb" />
+                <button type="button" class="action-btn delete-btn" @click="removeHeroImage">Remove image</button>
+              </div>
+            </div>
+
             <label>Empty comics message <input v-model="siteForm.emptyComicsMessage" type="text" /></label>
             <label>Subscribe intro <textarea v-model="siteForm.subscribeIntro" rows="2"></textarea></label>
             <label>Subscribe success message <input v-model="siteForm.subscribeSuccessMessage" type="text" /></label>
@@ -207,8 +235,10 @@
 
             <HomeLayoutEditor v-model="homeSections" />
 
-            <button type="submit" :disabled="savingSiteText">{{ savingSiteText ? 'Saving...' : 'Save Changes' }}</button>
+            <button type="submit" :disabled="savingSiteText || heroImageUploading">{{ savingSiteText ? 'Saving...' : 'Save Changes' }}</button>
+            <p v-if="heroImageUploading" class="hint">Uploading hero image…</p>
             <p v-if="siteTextSuccess" class="success">{{ siteTextSuccess }}</p>
+            <p v-if="siteTextError" class="error">{{ siteTextError }}</p>
           </form>
       </section>
 
@@ -937,6 +967,8 @@ const adminComics = ref([])
 const adminComicsLoading = ref(false)
 const savingSiteText = ref(false)
 const siteTextSuccess = ref('')
+const siteTextError = ref('')
+const heroImageUploading = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
 const editForm = ref({ title: '', description: '', coverFile: null, pageFiles: [], pageTexts: [] })
@@ -1045,12 +1077,54 @@ const siteForm = ref({
   siteName: '',
   heroTitle: '',
   heroSubtitle: '',
+  heroImageUrl: '',
+  heroImagePlacement: 'none',
   emptyComicsMessage: '',
   subscribeIntro: '',
   subscribeSuccessMessage: '',
   footerText: '',
   contactEmail: ''
 })
+const heroImageFile = ref(null)
+const heroImagePreview = ref('')
+
+function buildSiteSettingsPayload() {
+  const placement = siteForm.value.heroImagePlacement || 'none'
+  return {
+    siteName: siteForm.value.siteName,
+    heroTitle: siteForm.value.heroTitle,
+    heroSubtitle: siteForm.value.heroSubtitle,
+    heroImageUrl: placement === 'none' ? '' : (siteForm.value.heroImageUrl || ''),
+    heroImagePlacement: placement,
+    emptyComicsMessage: siteForm.value.emptyComicsMessage,
+    subscribeIntro: siteForm.value.subscribeIntro,
+    subscribeSuccessMessage: siteForm.value.subscribeSuccessMessage,
+    footerText: siteForm.value.footerText,
+    contactEmail: siteForm.value.contactEmail,
+    homeSections: homeSections.value
+  }
+}
+
+async function uploadHeroImageFile(file) {
+  heroImageUploading.value = true
+  siteTextError.value = ''
+  try {
+    const sRef = storageRef(storage, 'blog/site/hero.jpg')
+    const resized = await resizeImage(file, 1600, 0.85)
+    await uploadBytes(sRef, resized, { contentType: 'image/jpeg' })
+    const url = await getDownloadURL(sRef)
+    siteForm.value.heroImageUrl = url
+    heroImagePreview.value = url
+    heroImageFile.value = null
+    await saveSiteSettings({
+      ...buildSiteSettingsPayload(),
+      heroImageUrl: url
+    })
+    return url
+  } finally {
+    heroImageUploading.value = false
+  }
+}
 
 const form = ref({
   title: '',
@@ -1068,12 +1142,16 @@ onMounted(async () => {
     siteName: s.siteName ?? '',
     heroTitle: s.heroTitle ?? '',
     heroSubtitle: s.heroSubtitle ?? '',
+    heroImageUrl: s.heroImageUrl ?? '',
+    heroImagePlacement: s.heroImagePlacement ?? 'none',
     emptyComicsMessage: s.emptyComicsMessage ?? '',
     subscribeIntro: s.subscribeIntro ?? '',
     subscribeSuccessMessage: s.subscribeSuccessMessage ?? '',
     footerText: s.footerText ?? '',
     contactEmail: s.contactEmail ?? ''
   }
+  heroImageFile.value = null
+  heroImagePreview.value = s.heroImageUrl ?? ''
   const savedSections = (s.homeSections && s.homeSections.length) ? s.homeSections : defaultHomeSections
   homeSections.value = savedSections.map((sec) => {
     if (sec.type === 'text') {
@@ -1926,14 +2004,70 @@ async function uploadComic() {
 async function saveSiteText() {
   savingSiteText.value = true
   siteTextSuccess.value = ''
+  siteTextError.value = ''
   try {
-    await saveSiteSettings({ ...siteForm.value, homeSections: homeSections.value })
+    if (heroImageFile.value) {
+      await uploadHeroImageFile(heroImageFile.value)
+    }
+    const payload = buildSiteSettingsPayload()
+    if (payload.heroImagePlacement !== 'none' && !payload.heroImageUrl) {
+      siteTextError.value = 'Upload a hero image or set placement to "No image".'
+      return
+    }
+    await saveSiteSettings(payload)
+    siteForm.value.heroImageUrl = payload.heroImageUrl
+    heroImagePreview.value = payload.heroImageUrl || ''
     siteTextSuccess.value = 'Site text saved!'
     setTimeout(() => (siteTextSuccess.value = ''), 3000)
   } catch (err) {
     console.error('Save site text error:', err)
+    siteTextError.value = 'Save failed: ' + (err.message || err)
   } finally {
     savingSiteText.value = false
+  }
+}
+
+async function onHeroImageChange(e) {
+  const file = e.target.files?.[0]
+  if (!file) return
+  e.target.value = ''
+  heroImagePreview.value = URL.createObjectURL(file)
+  try {
+    await uploadHeroImageFile(file)
+    siteTextSuccess.value = 'Hero image uploaded!'
+    setTimeout(() => (siteTextSuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Hero image upload error:', err)
+    siteTextError.value = 'Hero image upload failed: ' + (err.message || err)
+  }
+}
+
+async function onDriveHeroImage(files) {
+  const file = files?.[0]
+  if (!file) return
+  heroImagePreview.value = URL.createObjectURL(file)
+  try {
+    await uploadHeroImageFile(file)
+    siteTextSuccess.value = 'Hero image uploaded!'
+    setTimeout(() => (siteTextSuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Hero image upload error:', err)
+    siteTextError.value = 'Hero image upload failed: ' + (err.message || err)
+  }
+}
+
+async function removeHeroImage() {
+  siteTextError.value = ''
+  siteForm.value.heroImageUrl = ''
+  heroImagePreview.value = ''
+  heroImageFile.value = null
+  try {
+    await saveSiteSettings({ ...buildSiteSettingsPayload(), heroImageUrl: '' })
+    siteTextSuccess.value = 'Hero image removed.'
+    setTimeout(() => (siteTextSuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Remove hero image error:', err)
+    siteTextError.value = 'Remove failed: ' + (err.message || err)
   }
 }
 
@@ -3418,6 +3552,27 @@ async function permanentlyDelete(item) {
 
 .hint a {
   color: var(--color-accent);
+}
+
+.hero-image-admin {
+  margin-bottom: 1rem;
+}
+
+.hero-image-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-top: 0.5rem;
+}
+
+.hero-image-preview-thumb {
+  max-width: 240px;
+  max-height: 120px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 2px solid var(--color-border);
+  background: var(--color-paper);
 }
 
 .error {

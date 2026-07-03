@@ -1,9 +1,29 @@
 <template>
   <div class="home">
     <template v-for="section in visibleSections" :key="section.id">
-      <section v-if="section.id === 'hero'" class="hero">
-        <h1 class="hero-title">{{ settings.heroTitle }}</h1>
-        <p class="hero-subtitle">{{ settings.heroSubtitle }}</p>
+      <section v-if="section.id === 'hero'" class="hero" :class="heroSectionClass">
+        <img
+          v-if="showHeroImageFull"
+          :src="settings.heroImageUrl"
+          alt=""
+          class="hero-image hero-image--full"
+        />
+        <template v-else>
+          <h1 class="hero-title">{{ settings.heroTitle }}</h1>
+          <div
+            v-if="showHeroImageBesideSubtitle"
+            class="hero-sub-row"
+            :class="`hero-sub-row--${settings.heroImagePlacement}`"
+          >
+            <img
+              :src="settings.heroImageUrl"
+              alt=""
+              class="hero-image hero-image--side"
+            />
+            <p class="hero-subtitle">{{ settings.heroSubtitle }}</p>
+          </div>
+          <p v-else class="hero-subtitle">{{ settings.heroSubtitle }}</p>
+        </template>
       </section>
 
       <section v-else-if="section.id === 'comics'" class="latest">
@@ -97,6 +117,21 @@ const visibleSections = computed(() => {
   return list.filter((s) => s.visible !== false)
 })
 
+const heroHasImage = computed(() => Boolean(settings.value.heroImageUrl))
+const showHeroImageFull = computed(
+  () => settings.value.heroImagePlacement === 'full' && heroHasImage.value
+)
+const showHeroImageBesideSubtitle = computed(
+  () =>
+    heroHasImage.value &&
+    (settings.value.heroImagePlacement === 'left' || settings.value.heroImagePlacement === 'right')
+)
+const heroSectionClass = computed(() => {
+  if (showHeroImageFull.value) return 'hero--image-full'
+  if (showHeroImageBesideSubtitle.value) return `hero--image-${settings.value.heroImagePlacement}`
+  return ''
+})
+
 onMounted(async () => {
   try {
     const [comicsSnap, postsSnap] = await Promise.all([
@@ -154,6 +189,77 @@ function formatDate(timestamp) {
   padding: 2rem 0 3rem;
   border-bottom: 3px dashed var(--color-border);
   margin-bottom: 2rem;
+}
+
+.hero--image-full {
+  padding: 0 0 2rem;
+}
+
+.hero--image-left,
+.hero--image-right {
+  text-align: center;
+}
+
+.hero-image--full {
+  display: block;
+  width: 100%;
+  max-height: min(420px, 55vh);
+  object-fit: cover;
+  border-radius: 12px;
+  border: 3px solid var(--color-border);
+}
+
+.hero-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.hero-sub-row--right {
+  flex-direction: row-reverse;
+}
+
+.hero-image--side {
+  flex-shrink: 0;
+  width: min(160px, 35%);
+  height: auto;
+  max-height: 160px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 3px solid var(--color-border);
+  background: var(--color-paper);
+}
+
+.hero-sub-row .hero-subtitle {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  text-align: left;
+}
+
+.hero-sub-row--right .hero-subtitle {
+  text-align: right;
+}
+
+@media (max-width: 560px) {
+  .hero-sub-row,
+  .hero-sub-row--right {
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .hero-sub-row .hero-subtitle,
+  .hero-sub-row--right .hero-subtitle {
+    text-align: center;
+  }
+
+  .hero-image--side {
+    width: min(200px, 70%);
+  }
 }
 
 .hero-title {
