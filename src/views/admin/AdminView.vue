@@ -42,6 +42,7 @@
 
           <span class="sidebar-group-label">Audience</span>
           <button class="sidebar-link" :class="{ active: activeSection === 'subscribers' }" @click="selectSection('subscribers')">Subscribers<span v-if="subscriberCount" class="btn-badge">{{ subscriberCount }}</span></button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'comments' }" @click="selectSection('comments')">Comments</button>
           <button class="sidebar-link" :class="{ active: activeSection === 'newsletter' }" @click="selectSection('newsletter')">Send Newsletter</button>
 
           <span class="sidebar-group-label">Appearance</span>
@@ -202,6 +203,7 @@
             <label>Subscribe intro <textarea v-model="siteForm.subscribeIntro" rows="2"></textarea></label>
             <label>Subscribe success message <input v-model="siteForm.subscribeSuccessMessage" type="text" /></label>
             <label>Footer text (use {year} for current year) <input v-model="siteForm.footerText" type="text" /></label>
+            <label>Contact email (shown to blocked commenters) <input v-model="siteForm.contactEmail" type="email" placeholder="you@example.com" /></label>
 
             <HomeLayoutEditor v-model="homeSections" />
 
@@ -245,6 +247,20 @@
                 <input type="file" accept="image/*" multiple @change="onPagesChange" />
               </label>
               <DrivePickerBtn label="Pages from Drive" multiple @picked="onDrivePages" />
+            </div>
+            <div class="upload-row">
+              <label class="pdf-upload-label">
+                Or add pages from a PDF (each page becomes a comic page)
+                <input
+                  type="file"
+                  accept="application/pdf,.pdf"
+                  :disabled="pdfConvert.running"
+                  @change="onPagesPdfChange"
+                />
+              </label>
+              <span v-if="pdfConvert.running && pdfConvert.target === 'new'" class="pdf-progress">
+                Converting PDF… {{ pdfConvert.done }}/{{ pdfConvert.total || '?' }}
+              </span>
             </div>
             <div v-if="form.pageFiles.length" class="page-texts-section">
               <span class="page-texts-label">Pages ({{ form.pageFiles.length }}):</span>
@@ -332,7 +348,12 @@
           <ul v-else class="admin-list">
             <li v-for="s in subscribers" :key="s.id" class="admin-row">
               <div style="flex: 1; min-width: 0;">
-                <span style="font-weight: 700;">{{ s.email }}</span>
+                <span v-if="s.name" style="font-weight: 700;">{{ s.name }}</span>
+                <span :style="s.name ? 'color: var(--color-accent); margin-left: 0.5rem;' : 'font-weight: 700;'">{{ s.email }}</span>
+                <span
+                  class="comment-status-badge"
+                  :class="s.verified ? 'badge-visible' : 'badge-hidden'"
+                >{{ s.verified ? 'Verified' : 'Unverified' }}</span>
                 <span v-if="s.createdAt" style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">
                   {{ formatDate(s.createdAt) }}
                 </span>
@@ -340,6 +361,116 @@
               <button class="action-btn delete-btn" @click="removeSubscriber(s)">Remove</button>
             </li>
           </ul>
+      </section>
+
+      <!-- Comments moderation panel -->
+      <section v-if="activeSection === 'comments'" class="admin-panel">
+          <div class="panel-header">
+            <h2>Comments</h2>
+            <button class="action-btn" :disabled="commentsLoading" @click="openComments">Refresh</button>
+          </div>
+
+          <div class="block-manager">
+            <h3 style="margin: 0 0 0.5rem;">Blocked from commenting</h3>
+            <div class="block-input-row">
+              <input
+                v-model="blockInput"
+                type="text"
+                placeholder="email@example.com or a domain like spammer.com"
+                @keyup.enter="blockValue(blockInput)"
+              />
+              <button class="action-btn delete-btn" @click="blockValue(blockInput)">Block</button>
+            </div>
+            <p style="color: var(--color-accent); font-size: 0.8rem; margin: 0.3rem 0 0.8rem;">
+              Enter a full email to block one person, or a bare domain (e.g. <code>spammer.com</code>) to block everyone with that address.
+            </p>
+            <div v-if="blockedUsers.length === 0 && standaloneBlockedEmails.length === 0 && blockedDomains.length === 0" style="color: var(--color-accent); font-size: 0.85rem;">
+              Nobody is blocked.
+            </div>
+            <ul v-else class="admin-list">
+              <li v-for="b in blockedUsers" :key="'u-' + b.id" class="admin-row">
+                <span style="flex: 1; min-width: 0;">
+                  <strong>{{ b.name || 'Unknown' }}</strong>
+                  <span v-if="b.email" style="color: var(--color-accent); font-size: 0.85rem;"> {{ b.email }}</span>
+                  <span class="comment-status-badge badge-hidden">person</span>
+                </span>
+                <button class="action-btn" @click="unblockPerson(b)">Unblock</button>
+              </li>
+              <li v-for="b in standaloneBlockedEmails" :key="'e-' + b.id" class="admin-row">
+                <span style="flex: 1; min-width: 0;">{{ b.id }} <span class="comment-status-badge badge-hidden">email</span></span>
+                <button class="action-btn" @click="unblock('blockedEmails', b.id)">Unblock</button>
+              </li>
+              <li v-for="b in blockedDomains" :key="'d-' + b.id" class="admin-row">
+                <span style="flex: 1; min-width: 0;">{{ b.id }} <span class="comment-status-badge badge-hidden">domain</span></span>
+                <button class="action-btn" @click="unblock('blockedDomains', b.id)">Unblock</button>
+              </li>
+            </ul>
+          </div>
+          <div v-if="commentsLoading" class="loading">Loading...</div>
+          <template v-else>
+            <div class="comment-toolbar">
+              <div class="comment-filter-tabs">
+                <button
+                  v-for="f in [{ id: 'all', label: 'All' }, { id: 'visible', label: 'Visible' }, { id: 'hidden', label: `Hidden${hiddenCommentCount ? ' (' + hiddenCommentCount + ')' : ''}` }]"
+                  :key="f.id"
+                  type="button"
+                  class="filter-tab"
+                  :class="{ active: commentFilter === f.id }"
+                  @click="commentFilter = f.id"
+                >{{ f.label }}</button>
+              </div>
+              <input
+                v-model="commentSearch"
+                type="search"
+                class="comment-search"
+                placeholder="Search author, email, or text…"
+              />
+            </div>
+
+            <p style="color: var(--color-accent); font-size: 0.85rem; margin: 0 0 0.5rem;">
+              Showing {{ filteredComments.length }} of {{ modComments.length }} loaded{{ commentsHasMore ? '+' : '' }}
+            </p>
+
+            <div v-if="modComments.length === 0">
+              <p style="color: var(--color-accent);">No comments yet.</p>
+            </div>
+            <div v-else-if="filteredComments.length === 0">
+              <p style="color: var(--color-accent);">No comments match this filter.</p>
+            </div>
+            <ul v-else class="admin-list">
+              <li v-for="c in filteredComments" :key="c.path" class="admin-row" style="align-items: flex-start; flex-wrap: wrap;">
+                <div style="flex: 1; min-width: 0;">
+                  <div>
+                    <span style="font-weight: 700;">{{ c.authorName || 'Anonymous' }}</span>
+                    <span v-if="c.authorEmail" style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">{{ c.authorEmail }}</span>
+                    <span
+                      class="comment-status-badge"
+                      :class="c.status === 'hidden' ? 'badge-hidden' : 'badge-visible'"
+                    >{{ c.status === 'hidden' ? 'Hidden' : 'Visible' }}</span>
+                  </div>
+                  <p style="margin: 0.3rem 0; white-space: pre-wrap; word-break: break-word;">{{ c.text }}</p>
+                  <span style="color: var(--color-accent); font-size: 0.8rem;">
+                    on {{ c.parentType }}
+                    <a v-if="c.parentLink" :href="c.parentLink" target="_blank" rel="noopener">{{ c.parentTitle || c.parentId }}</a>
+                    <template v-else>{{ c.parentTitle || c.parentId }}</template>
+                    · {{ formatDate(c.createdAt) }}
+                  </span>
+                </div>
+                <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                  <button v-if="c.status !== 'hidden'" class="action-btn" @click="setCommentStatus(c, 'hidden')">Hide</button>
+                  <button v-else class="action-btn" @click="setCommentStatus(c, 'visible')">Show</button>
+                  <button class="action-btn delete-btn" @click="deleteModComment(c)">Delete</button>
+                  <button v-if="c.authorUid || c.authorEmail" class="action-btn delete-btn" @click="blockCommenter(c)">Block</button>
+                </div>
+              </li>
+            </ul>
+
+            <div v-if="commentsHasMore" style="text-align: center; margin-top: 1rem;">
+              <button class="action-btn" :disabled="commentsLoadingMore" @click="loadMoreComments">
+                {{ commentsLoadingMore ? 'Loading…' : 'Load more' }}
+              </button>
+            </div>
+          </template>
       </section>
 
       <!-- Shop panel -->
@@ -409,59 +540,128 @@
       <!-- Blog panel -->
       <section v-if="activeSection === 'blog'" class="admin-panel">
           <div class="panel-header">
-            <h2>{{ blogEditing ? 'Edit Post' : 'Blog Posts' }}</h2>
+            <div class="panel-header-row">
+              <button v-if="blogEditing && !blogFullscreen" type="button" class="back-to-list-btn" @click="cancelBlogEdit">← Back to posts</button>
+              <h2 v-if="!blogFullscreen">{{ blogEditing ? (blogEditingId ? 'Edit Post' : 'New Post') : 'Blog Posts' }}</h2>
+              <button
+                v-if="blogEditing && !blogFullscreen"
+                type="button"
+                class="action-btn blog-fs-enter-btn"
+                @click="enterBlogFullscreen"
+              >Full screen</button>
+            </div>
           </div>
 
-          <!-- Blog editor -->
-          <div v-if="blogEditing" class="blog-editor">
-            <form class="blog-form" @submit.prevent="saveBlogPost">
-              <label class="blog-field blog-field--full">
-                <span class="blog-label">Title</span>
-                <input v-model="blogForm.title" type="text" required placeholder="Post title" />
-              </label>
-              <label class="blog-field blog-field--full">
-                <span class="blog-label">Excerpt</span>
-                <input v-model="blogForm.excerpt" type="text" placeholder="Brief summary for the blog list" />
-              </label>
-              <label class="blog-field blog-field--half">
-                <span class="blog-label">Tags</span>
-                <input v-model="blogForm.tagsStr" type="text" placeholder="childhood, funny, cheese (comma-separated)" />
-              </label>
-              <label class="blog-field blog-field--half">
-                <span class="blog-label">Status</span>
-                <select v-model="blogForm.status">
-                  <option value="draft">Draft (not visible to readers)</option>
-                  <option value="published">Published now</option>
-                </select>
-              </label>
-              <label v-if="blogForm.status === 'published'" class="blog-field blog-field--full">
-                <span class="blog-label">Schedule for later (optional)</span>
-                <input v-model="blogForm.scheduledFor" type="datetime-local" />
-                <span class="label-hint">Leave empty to publish immediately.</span>
-              </label>
-              <div class="blog-field blog-field--full">
-                <span class="blog-label">Cover image</span>
-                <div class="upload-row">
-                  <input type="file" accept="image/*" @change="onBlogCoverChange" />
-                  <DrivePickerBtn label="Cover from Drive" @picked="onDriveBlogCover" />
+          <Teleport to="body" :disabled="!blogFullscreen">
+            <div
+              v-if="blogEditing"
+              class="blog-editor"
+              :class="{ 'blog-editor--fullscreen': blogFullscreen }"
+            >
+              <div v-if="blogFullscreen" class="blog-editor-fs-bar">
+                <button type="button" class="back-to-list-btn" @click="cancelBlogEdit">← Back to posts</button>
+                <span class="blog-editor-fs-title">{{ blogEditingId ? 'Edit Post' : 'New Post' }}</span>
+                <div class="blog-editor-fs-actions">
+                  <button type="button" class="action-btn cancel-btn" @click="exitBlogFullscreen">Exit full screen</button>
+                  <button type="button" class="action-btn cancel-btn" @click="cancelBlogEdit">Cancel</button>
+                  <button type="submit" form="blog-edit-form" class="action-btn save-btn" :disabled="savingBlog">
+                    {{ savingBlog ? 'Saving...' : 'Save Post' }}
+                  </button>
                 </div>
-                <img v-if="blogForm.coverPreview" :src="blogForm.coverPreview" class="blog-cover-preview" />
               </div>
-              <div class="blog-field blog-field--full blog-field--content">
-                <span class="blog-label">Content <span class="label-hint">— Type normally, press Enter for new lines. Paste or drag pictures to add them.</span></span>
-                <BlogEditor v-model="blogForm.content" />
-              </div>
-              <div class="blog-form-actions">
-                <button type="submit" :disabled="savingBlog">{{ savingBlog ? 'Saving...' : 'Save Post' }}</button>
-                <button type="button" @click="cancelBlogEdit">Cancel</button>
-                <p v-if="blogSuccess" class="success">{{ blogSuccess }}</p>
-                <p v-if="blogError" class="error">{{ blogError }}</p>
-              </div>
-            </form>
-          </div>
+              <form id="blog-edit-form" class="blog-form" :class="{ 'blog-form--fullscreen': blogFullscreen }" @submit.prevent="saveBlogPost">
+                <details v-if="blogFullscreen" class="blog-meta-details" open>
+                  <summary>Post details (title, excerpt, tags…)</summary>
+                  <div class="blog-meta-details-grid">
+                    <label class="blog-field blog-field--full">
+                      <span class="blog-label">Title</span>
+                      <input v-model="blogForm.title" type="text" required placeholder="Post title" />
+                    </label>
+                    <label class="blog-field blog-field--full">
+                      <span class="blog-label">Excerpt</span>
+                      <input v-model="blogForm.excerpt" type="text" placeholder="Brief summary for the blog list" />
+                    </label>
+                    <label class="blog-field blog-field--half">
+                      <span class="blog-label">Tags</span>
+                      <input v-model="blogForm.tagsStr" type="text" placeholder="childhood, funny, cheese (comma-separated)" />
+                    </label>
+                    <label class="blog-field blog-field--half">
+                      <span class="blog-label">Status</span>
+                      <select v-model="blogForm.status">
+                        <option value="draft">Draft (not visible to readers)</option>
+                        <option value="published">Published now</option>
+                      </select>
+                    </label>
+                    <label v-if="blogForm.status === 'published'" class="blog-field blog-field--full">
+                      <span class="blog-label">Schedule for later (optional)</span>
+                      <input v-model="blogForm.scheduledFor" type="datetime-local" />
+                    </label>
+                    <div class="blog-field blog-field--full">
+                      <span class="blog-label">Cover image</span>
+                      <div class="upload-row">
+                        <input type="file" accept="image/*" @change="onBlogCoverChange" />
+                        <DrivePickerBtn label="Cover from Drive" @picked="onDriveBlogCover" />
+                      </div>
+                      <img v-if="blogForm.coverPreview" :src="blogForm.coverPreview" class="blog-cover-preview" />
+                    </div>
+                  </div>
+                </details>
+                <template v-if="!blogFullscreen">
+                  <label class="blog-field blog-field--full">
+                    <span class="blog-label">Title</span>
+                    <input v-model="blogForm.title" type="text" required placeholder="Post title" />
+                  </label>
+                  <label class="blog-field blog-field--full">
+                    <span class="blog-label">Excerpt</span>
+                    <input v-model="blogForm.excerpt" type="text" placeholder="Brief summary for the blog list" />
+                  </label>
+                  <label class="blog-field blog-field--half">
+                    <span class="blog-label">Tags</span>
+                    <input v-model="blogForm.tagsStr" type="text" placeholder="childhood, funny, cheese (comma-separated)" />
+                  </label>
+                  <label class="blog-field blog-field--half">
+                    <span class="blog-label">Status</span>
+                    <select v-model="blogForm.status">
+                      <option value="draft">Draft (not visible to readers)</option>
+                      <option value="published">Published now</option>
+                    </select>
+                  </label>
+                  <label v-if="blogForm.status === 'published'" class="blog-field blog-field--full">
+                    <span class="blog-label">Schedule for later (optional)</span>
+                    <input v-model="blogForm.scheduledFor" type="datetime-local" />
+                    <span class="label-hint">Leave empty to publish immediately.</span>
+                  </label>
+                  <div class="blog-field blog-field--full">
+                    <span class="blog-label">Cover image</span>
+                    <div class="upload-row">
+                      <input type="file" accept="image/*" @change="onBlogCoverChange" />
+                      <DrivePickerBtn label="Cover from Drive" @picked="onDriveBlogCover" />
+                    </div>
+                    <img v-if="blogForm.coverPreview" :src="blogForm.coverPreview" class="blog-cover-preview" />
+                  </div>
+                </template>
+                <div class="blog-field blog-field--full blog-field--content">
+                  <span class="blog-label">Content <span class="label-hint">— Type normally, press Enter for new lines. Paste or drag pictures to add them.</span></span>
+                  <BlogEditor v-model="blogForm.content" :fullscreen="blogFullscreen" />
+                </div>
+                <div v-if="!blogFullscreen" class="blog-form-actions">
+                  <button type="submit" :disabled="savingBlog">{{ savingBlog ? 'Saving...' : 'Save Post' }}</button>
+                  <button type="button" @click="cancelBlogEdit">Cancel</button>
+                  <button type="button" class="blog-fs-enter-btn-secondary" @click="enterBlogFullscreen">Full screen</button>
+                  <p v-if="blogSuccess" class="success">{{ blogSuccess }}</p>
+                  <p v-if="blogError" class="error">{{ blogError }}</p>
+                </div>
+                <div v-else class="blog-form-actions blog-form-actions--fs">
+                  <p v-if="blogSuccess" class="success">{{ blogSuccess }}</p>
+                  <p v-if="blogError" class="error">{{ blogError }}</p>
+                </div>
+              </form>
+            </div>
+          </Teleport>
 
           <!-- Blog list -->
-          <div v-else>
+           
+          <div v-if="!blogEditing">
             <button class="toolbar-btn" @click="startNewBlogPost" style="margin-bottom: 1rem;">+ New Post</button>
             <div v-if="blogLoading" class="loading">Loading...</div>
             <ul v-else-if="blogPosts.length" class="admin-list">
@@ -617,6 +817,20 @@
                   <label>Replace pages <input type="file" accept="image/*" multiple @change="onEditPagesChange" /></label>
                   <DrivePickerBtn label="Pages from Drive" multiple @picked="onDriveEditPages" />
                 </div>
+                <div class="upload-row">
+                  <label class="pdf-upload-label">
+                    Or add pages from a PDF
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf"
+                      :disabled="pdfConvert.running"
+                      @change="onEditPagesPdfChange"
+                    />
+                  </label>
+                  <span v-if="pdfConvert.running && pdfConvert.target === 'edit'" class="pdf-progress">
+                    Converting PDF… {{ pdfConvert.done }}/{{ pdfConvert.total || '?' }}
+                  </span>
+                </div>
                 <div v-if="editForm.pageFiles.length" class="page-texts-section">
                   <span class="page-texts-label">New pages ({{ editForm.pageFiles.length }}) — will REPLACE all existing pages on Save:</span>
                   <div v-for="(file, i) in editForm.pageFiles" :key="`new-${i}`" class="pending-page-row">
@@ -662,7 +876,8 @@
 </template>
 
 <script setup>
-import { ref, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import BlogEditor from '@/components/BlogEditor.vue'
 import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
 import HomeLayoutEditor from '@/components/admin/HomeLayoutEditor.vue'
@@ -675,8 +890,11 @@ import {
 } from 'firebase/auth'
 import {
   collection,
+  collectionGroup,
   query,
   orderBy,
+  limit,
+  startAfter,
   getDocs,
   addDoc,
   doc as firestoreDoc,
@@ -737,6 +955,48 @@ const showSubscribers = ref(false)
 const subscribers = ref([])
 const subscribersLoading = ref(false)
 const subscriberCount = ref(0)
+const modComments = ref([])
+const commentsLoading = ref(false)
+const blockedUsers = ref([])
+const blockedEmails = ref([])
+const blockedDomains = ref([])
+const blockInput = ref('')
+
+// Emails blocked on their own (not already covered by a blocked person), so the
+// same person isn't listed twice in the moderation UI.
+const standaloneBlockedEmails = computed(() => {
+  const personEmails = new Set(
+    blockedUsers.value.map(u => (u.email || '').toLowerCase()).filter(Boolean)
+  )
+  return blockedEmails.value.filter(e => !personEmails.has(e.id))
+})
+
+// Moderation panel: filtering, search, and pagination.
+const COMMENT_PAGE_SIZE = 50
+const commentFilter = ref('all') // 'all' | 'visible' | 'hidden'
+const commentSearch = ref('')
+const commentsCursor = ref(null)
+const commentsHasMore = ref(false)
+const commentsLoadingMore = ref(false)
+
+const filteredComments = computed(() => {
+  const term = commentSearch.value.trim().toLowerCase()
+  return modComments.value.filter(c => {
+    if (commentFilter.value === 'visible' && c.status === 'hidden') return false
+    if (commentFilter.value === 'hidden' && c.status !== 'hidden') return false
+    if (!term) return true
+    return (
+      (c.authorName || '').toLowerCase().includes(term) ||
+      (c.authorEmail || '').toLowerCase().includes(term) ||
+      (c.text || '').toLowerCase().includes(term) ||
+      (c.parentTitle || '').toLowerCase().includes(term)
+    )
+  })
+})
+
+const hiddenCommentCount = computed(() => modComments.value.filter(c => c.status === 'hidden').length)
+const route = useRoute()
+const router = useRouter()
 const activeSection = ref('dashboard')
 
 // ----- Theme -----
@@ -758,6 +1018,7 @@ const trashItems = ref([])
 const trashLoading = ref(false)
 const blogEditing = ref(false)
 const blogEditingId = ref(null)
+const blogFullscreen = ref(false)
 const blogLoading = ref(false)
 const blogPosts = ref([])
 const savingBlog = ref(false)
@@ -787,7 +1048,8 @@ const siteForm = ref({
   emptyComicsMessage: '',
   subscribeIntro: '',
   subscribeSuccessMessage: '',
-  footerText: ''
+  footerText: '',
+  contactEmail: ''
 })
 
 const form = ref({
@@ -809,7 +1071,8 @@ onMounted(async () => {
     emptyComicsMessage: s.emptyComicsMessage ?? '',
     subscribeIntro: s.subscribeIntro ?? '',
     subscribeSuccessMessage: s.subscribeSuccessMessage ?? '',
-    footerText: s.footerText ?? ''
+    footerText: s.footerText ?? '',
+    contactEmail: s.contactEmail ?? ''
   }
   const savedSections = (s.homeSections && s.homeSections.length) ? s.homeSections : defaultHomeSections
   homeSections.value = savedSections.map((sec) => {
@@ -846,10 +1109,32 @@ onMounted(async () => {
         loadEmailConfig()
         loadAdminList()
         loadSubscriberCount()
+        syncAdminFromRoute()
       }
     }
   })
 })
+
+watch(
+  () => [route.query.section, route.query.edit],
+  () => {
+    if (isAdmin.value) syncAdminFromRoute()
+  }
+)
+
+onBeforeUnmount(() => {
+  if (blogFullscreen.value) document.body.style.overflow = ''
+})
+
+function enterBlogFullscreen() {
+  blogFullscreen.value = true
+  document.body.style.overflow = 'hidden'
+}
+
+function exitBlogFullscreen() {
+  blogFullscreen.value = false
+  document.body.style.overflow = ''
+}
 
 async function signInWithGoogle() {
   authLoading.value = true
@@ -868,13 +1153,89 @@ function logout() {
   signOut(auth)
 }
 
-// Sidebar navigation: switch the active panel and lazy-load its data.
+// Sidebar navigation: update URL so browser back/forward restores the panel (and blog edit).
 function selectSection(name) {
-  activeSection.value = name
-  if (name === 'blog') openBlog()
-  else if (name === 'shop') openShop()
-  else if (name === 'subscribers') openSubscribers()
-  else if (name === 'trash') openTrash()
+  if (name === 'dashboard') {
+    router.push({ path: '/admin' })
+  } else {
+    router.push({ path: '/admin', query: { section: name } })
+  }
+}
+
+async function syncAdminFromRoute() {
+  const section = typeof route.query.section === 'string' ? route.query.section : 'dashboard'
+  activeSection.value = section
+
+  if (section === 'blog') {
+    showBlog.value = true
+    await loadBlogPosts()
+    applyBlogEditFromRoute()
+  } else {
+    blogEditing.value = false
+    blogEditingId.value = null
+  }
+
+  if (section === 'shop') await openShop()
+  else if (section === 'subscribers') await openSubscribers()
+  else if (section === 'comments') await openComments()
+  else if (section === 'trash') await openTrash()
+}
+
+function resetBlogFormEmpty() {
+  blogForm.value = {
+    title: '',
+    excerpt: '',
+    content: '',
+    tagsStr: '',
+    status: 'published',
+    scheduledFor: '',
+    coverFile: null,
+    coverPreview: null
+  }
+}
+
+function fillBlogFormFromPost(post) {
+  const tags = post.tags
+  blogForm.value = {
+    title: post.title || '',
+    excerpt: post.excerpt || '',
+    content: post.content || '',
+    tagsStr: Array.isArray(tags) ? tags.join(', ') : '',
+    status: post.status || 'published',
+    scheduledFor: post.scheduledFor ? formatDatetimeForInput(post.scheduledFor) : '',
+    coverFile: null,
+    coverPreview: post.coverUrl || null
+  }
+}
+
+function applyBlogEditFromRoute() {
+  const edit = route.query.edit
+  if (edit === 'new') {
+    blogEditing.value = true
+    blogEditingId.value = null
+    blogSuccess.value = ''
+    blogError.value = ''
+    resetBlogFormEmpty()
+    return
+  }
+  if (typeof edit === 'string' && edit) {
+    const post = blogPosts.value.find(p => p.id === edit)
+    if (post) {
+      blogEditing.value = true
+      blogEditingId.value = post.id
+      blogSuccess.value = ''
+      blogError.value = ''
+      fillBlogFormFromPost(post)
+    } else {
+      blogEditing.value = false
+      blogEditingId.value = null
+      exitBlogFullscreen()
+    }
+    return
+  }
+  blogEditing.value = false
+  blogEditingId.value = null
+  exitBlogFullscreen()
 }
 
 // Live-preview the theme as the admin edits it. Persisted only on Save.
@@ -945,6 +1306,81 @@ function onPagesChange(e) {
   const arr = files ? Array.from(files) : []
   form.value.pageFiles = arr
   form.value.pageTexts = Array(arr.length).fill('')
+}
+
+// Tracks PDF -> images conversion so the UI can show progress and disable
+// the relevant form while it runs. `target` is 'new' or 'edit'.
+const pdfConvert = ref({ running: false, target: null, done: 0, total: 0 })
+
+async function convertPdfFile(file) {
+  // Lazy-load pdfjs (~380 KB) only when a PDF is actually chosen, so it
+  // doesn't bloat the admin bundle for the common image-upload case.
+  const { pdfToImages } = await import('@/utils/pdfToImages')
+  return pdfToImages(file, {
+    targetWidth: COMIC_PAGE_MAX_WIDTH,
+    quality: COMIC_PAGE_QUALITY,
+    onProgress: (done, total) => {
+      pdfConvert.value.done = done
+      pdfConvert.value.total = total
+    }
+  })
+}
+
+async function onPagesPdfChange(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    alert('Please choose a PDF file.')
+    return
+  }
+  pdfConvert.value = { running: true, target: 'new', done: 0, total: 0 }
+  try {
+    const images = await convertPdfFile(file)
+    if (!images.length) {
+      alert('That PDF has no pages.')
+      return
+    }
+    // Append to any pages already queued, so a PDF + extra images can mix.
+    form.value.pageFiles = [...form.value.pageFiles, ...images]
+    form.value.pageTexts = [
+      ...form.value.pageTexts,
+      ...Array(images.length).fill('')
+    ]
+  } catch (err) {
+    console.error('PDF conversion failed:', err)
+    alert('Could not read that PDF: ' + (err.message || err))
+  } finally {
+    pdfConvert.value = { running: false, target: null, done: 0, total: 0 }
+  }
+}
+
+async function onEditPagesPdfChange(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  if (!file) return
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    alert('Please choose a PDF file.')
+    return
+  }
+  pdfConvert.value = { running: true, target: 'edit', done: 0, total: 0 }
+  try {
+    const images = await convertPdfFile(file)
+    if (!images.length) {
+      alert('That PDF has no pages.')
+      return
+    }
+    editForm.value.pageFiles = [...editForm.value.pageFiles, ...images]
+    editForm.value.pageTexts = [
+      ...editForm.value.pageTexts,
+      ...Array(images.length).fill('')
+    ]
+  } catch (err) {
+    console.error('PDF conversion failed:', err)
+    alert('Could not read that PDF: ' + (err.message || err))
+  } finally {
+    pdfConvert.value = { running: false, target: null, done: 0, total: 0 }
+  }
 }
 
 function onDriveCover(files) {
@@ -1786,6 +2222,243 @@ async function removeSubscriber(sub) {
   }
 }
 
+// ----- Comment moderation -----
+async function openComments() {
+  commentsLoading.value = true
+  commentsCursor.value = null
+  commentsHasMore.value = false
+  try {
+    const { rows, lastDoc, full } = await fetchCommentPage(null)
+    await Promise.all([
+      attachAuthorEmails(rows),
+      attachParentTitles(rows),
+      loadBlocked()
+    ])
+    modComments.value = rows
+    commentsCursor.value = lastDoc
+    commentsHasMore.value = full
+  } catch (err) {
+    console.error('Error loading comments:', err)
+    alert('Could not load comments: ' + (err.message || err) + '\n\nIf this mentions an index, click the link in the console to create it.')
+  } finally {
+    commentsLoading.value = false
+  }
+}
+
+async function loadMoreComments() {
+  if (!commentsCursor.value || commentsLoadingMore.value) return
+  commentsLoadingMore.value = true
+  try {
+    const { rows, lastDoc, full } = await fetchCommentPage(commentsCursor.value)
+    await Promise.all([
+      attachAuthorEmails(rows),
+      attachParentTitles(rows)
+    ])
+    modComments.value = [...modComments.value, ...rows]
+    commentsCursor.value = lastDoc
+    commentsHasMore.value = full
+  } catch (err) {
+    console.error('Error loading more comments:', err)
+    alert('Could not load more comments: ' + (err.message || err))
+  } finally {
+    commentsLoadingMore.value = false
+  }
+}
+
+// Fetches one page of comments (newest first) across all posts/comics.
+async function fetchCommentPage(cursor) {
+  const constraints = [orderBy('createdAt', 'desc'), limit(COMMENT_PAGE_SIZE)]
+  if (cursor) constraints.splice(1, 0, startAfter(cursor))
+  const snap = await getDocs(query(collectionGroup(db, 'comments'), ...constraints))
+  const rows = snap.docs.map(d => {
+    const data = d.data()
+    // ref path: <parentCollection>/<parentId>/comments/<commentId>
+    const parentDocRef = d.ref.parent.parent
+    const parentCollection = parentDocRef?.parent?.id || ''
+    const parentId = parentDocRef?.id || ''
+    return {
+      path: d.ref.path,
+      commentId: d.id,
+      parentCollection,
+      parentId,
+      parentType: parentCollection === 'posts' ? 'blog post' : (parentCollection === 'comics' ? 'comic' : parentCollection),
+      authorUid: data.authorUid || '',
+      authorName: data.authorName || '',
+      authorEmail: '',
+      text: data.text || '',
+      status: data.status || 'visible',
+      createdAt: data.createdAt || null
+    }
+  })
+  return {
+    rows,
+    lastDoc: snap.docs.length ? snap.docs[snap.docs.length - 1] : null,
+    full: snap.docs.length === COMMENT_PAGE_SIZE
+  }
+}
+
+async function attachAuthorEmails(rows) {
+  const uids = [...new Set(rows.map(r => r.authorUid).filter(Boolean))]
+  const emailByUid = {}
+  // Fetch each author record; ignore individual failures.
+  await Promise.all(uids.map(async (uid) => {
+    try {
+      const snap = await getDoc(firestoreDoc(db, 'commentAuthors', uid))
+      if (snap.exists()) emailByUid[uid] = snap.data().email || ''
+    } catch { /* ignore */ }
+  }))
+  rows.forEach(r => { r.authorEmail = emailByUid[r.authorUid] || '' })
+}
+
+async function attachParentTitles(rows) {
+  // Phase 1: fetch each unique parent doc exactly once (and wait for all of
+  // them) so every comment on the same post/comic gets the resolved title —
+  // not just the first one processed.
+  const parents = {}
+  rows.forEach(r => {
+    if (r.parentCollection && r.parentId) {
+      parents[`${r.parentCollection}/${r.parentId}`] = { collection: r.parentCollection, id: r.parentId }
+    }
+  })
+
+  const meta = {}
+  await Promise.all(Object.entries(parents).map(async ([key, p]) => {
+    try {
+      const snap = await getDoc(firestoreDoc(db, p.collection, p.id))
+      if (snap.exists()) {
+        const pd = snap.data()
+        meta[key] = { title: pd.title || '', slug: pd.slug || p.id }
+      }
+    } catch { /* ignore */ }
+  }))
+
+  // Phase 2: map the resolved title/slug onto every comment.
+  rows.forEach(r => {
+    const info = meta[`${r.parentCollection}/${r.parentId}`] || {}
+    r.parentTitle = info.title || ''
+    const slug = info.slug || r.parentId
+    const base = r.parentCollection === 'posts' ? '/blog/' : '/comics/'
+    r.parentLink = (r.parentCollection === 'posts' || r.parentCollection === 'comics')
+      ? `${base}${slug}`
+      : ''
+  })
+}
+
+async function setCommentStatus(c, status) {
+  try {
+    await updateDoc(firestoreDoc(db, c.path), { status })
+    c.status = status
+  } catch (err) {
+    console.error('Update comment status failed:', err)
+    alert('Could not update comment: ' + (err.message || err))
+  }
+}
+
+async function deleteModComment(c) {
+  if (!confirm('Permanently delete this comment?')) return
+  try {
+    await deleteDoc(firestoreDoc(db, c.path))
+    modComments.value = modComments.value.filter(x => x.path !== c.path)
+  } catch (err) {
+    console.error('Delete comment failed:', err)
+    alert('Could not delete comment: ' + (err.message || err))
+  }
+}
+
+// Blocks a commenter by BOTH their account (uid) and their email at once, so a
+// single click fully blocks them. Existing comments stay until deleted.
+async function blockCommenter(c) {
+  const label = c.authorName || 'this person'
+  if (!c.authorUid && !c.authorEmail) {
+    alert('No account or email on this comment to block.')
+    return
+  }
+  if (!confirm(`Block ${label} from commenting? Their existing comments stay until you delete them.`)) return
+  try {
+    const ops = []
+    if (c.authorUid) {
+      ops.push(setDoc(firestoreDoc(db, 'blockedUsers', c.authorUid), {
+        name: c.authorName || '',
+        email: c.authorEmail || '',
+        blockedAt: serverTimestamp()
+      }))
+    }
+    if (c.authorEmail) {
+      ops.push(setDoc(firestoreDoc(db, 'blockedEmails', c.authorEmail.toLowerCase()), {
+        name: c.authorName || '',
+        blockedAt: serverTimestamp()
+      }))
+    }
+    await Promise.all(ops)
+    await loadBlocked()
+    alert(`${label} is blocked and can no longer post new comments.`)
+  } catch (err) {
+    console.error('Block failed:', err)
+    alert('Could not block: ' + (err.message || err))
+  }
+}
+
+async function loadBlocked() {
+  try {
+    const [usersSnap, emailsSnap, domainsSnap] = await Promise.all([
+      getDocs(collection(db, 'blockedUsers')),
+      getDocs(collection(db, 'blockedEmails')),
+      getDocs(collection(db, 'blockedDomains'))
+    ])
+    blockedUsers.value = usersSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+    blockedEmails.value = emailsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+    blockedDomains.value = domainsSnap.docs.map(d => ({ id: d.id, ...d.data() }))
+  } catch (err) {
+    console.error('Error loading block lists:', err)
+  }
+}
+
+// Fully unblocks a person: removes both their account (uid) and email blocks.
+async function unblockPerson(u) {
+  if (!confirm(`Unblock ${u.name || u.email || 'this person'}?`)) return
+  try {
+    const ops = [deleteDoc(firestoreDoc(db, 'blockedUsers', u.id))]
+    if (u.email) {
+      ops.push(deleteDoc(firestoreDoc(db, 'blockedEmails', u.email.toLowerCase())).catch(() => {}))
+    }
+    await Promise.all(ops)
+    await loadBlocked()
+  } catch (err) {
+    console.error('Unblock failed:', err)
+    alert('Could not unblock: ' + (err.message || err))
+  }
+}
+
+async function blockValue(raw) {
+  const value = (raw || '').trim().toLowerCase()
+  if (!value) return
+  const isEmail = value.includes('@')
+  const collectionName = isEmail ? 'blockedEmails' : 'blockedDomains'
+  const label = isEmail ? 'email' : 'domain'
+  if (!confirm(`Block ${label} "${value}" from commenting?`)) return
+  try {
+    await setDoc(firestoreDoc(db, collectionName, value), {
+      blockedAt: serverTimestamp()
+    })
+    blockInput.value = ''
+    await loadBlocked()
+  } catch (err) {
+    console.error('Block failed:', err)
+    alert('Could not block: ' + (err.message || err))
+  }
+}
+
+async function unblock(collectionName, id) {
+  if (!confirm(`Unblock "${id}"?`)) return
+  try {
+    await deleteDoc(firestoreDoc(db, collectionName, id))
+    await loadBlocked()
+  } catch (err) {
+    console.error('Unblock failed:', err)
+    alert('Could not unblock: ' + (err.message || err))
+  }
+}
+
 async function openShop() {
   showShop.value = true
   shopLoading.value = true
@@ -1883,10 +2556,7 @@ async function deleteProduct(p) {
   }
 }
 
-async function openBlog() {
-  showBlog.value = true
-  blogEditing.value = false
-  blogEditingId.value = null
+async function loadBlogPosts() {
   blogLoading.value = true
   try {
     const q = query(collection(db, 'posts'), orderBy('createdAt', 'desc'))
@@ -1901,6 +2571,13 @@ async function openBlog() {
   }
 }
 
+async function openBlog() {
+  showBlog.value = true
+  blogEditing.value = false
+  blogEditingId.value = null
+  await loadBlogPosts()
+}
+
 function closeBlog() {
   showBlog.value = false
   blogEditing.value = false
@@ -1908,34 +2585,16 @@ function closeBlog() {
 }
 
 function startNewBlogPost() {
-  blogEditing.value = true
-  blogEditingId.value = null
-  blogSuccess.value = ''
-  blogError.value = ''
-  blogForm.value = { title: '', excerpt: '', content: '', tagsStr: '', status: 'published', scheduledFor: '', coverFile: null, coverPreview: null }
+  router.push({ path: '/admin', query: { section: 'blog', edit: 'new' } })
 }
 
 function startBlogEdit(post) {
-  blogEditing.value = true
-  blogEditingId.value = post.id
-  blogSuccess.value = ''
-  blogError.value = ''
-  const tags = post.tags
-  blogForm.value = {
-    title: post.title || '',
-    excerpt: post.excerpt || '',
-    content: post.content || '',
-    tagsStr: Array.isArray(tags) ? tags.join(', ') : '',
-    status: post.status || 'published',
-    scheduledFor: post.scheduledFor ? formatDatetimeForInput(post.scheduledFor) : '',
-    coverFile: null,
-    coverPreview: post.coverUrl || null
-  }
+  router.push({ path: '/admin', query: { section: 'blog', edit: post.id } })
 }
 
 function cancelBlogEdit() {
-  blogEditing.value = false
-  blogEditingId.value = null
+  exitBlogFullscreen()
+  router.push({ path: '/admin', query: { section: 'blog' } })
 }
 
 function onBlogCoverChange(e) {
@@ -1998,9 +2657,8 @@ async function saveBlogPost() {
     }
 
     setTimeout(() => {
-      blogEditing.value = false
-      blogEditingId.value = null
-      openBlog()
+      exitBlogFullscreen()
+      router.replace({ path: '/admin', query: { section: 'blog' } })
     }, 1000)
   } catch (err) {
     blogError.value = 'Save failed: ' + err.message
@@ -2530,8 +3188,15 @@ async function permanentlyDelete(item) {
 .upload-row {
   display: flex;
   align-items: flex-end;
+  flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 1rem;
+}
+
+.blog-meta-details .upload-row input[type="file"] {
+  flex: 1 1 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .upload-row label {
@@ -2577,6 +3242,102 @@ async function permanentlyDelete(item) {
   font-size: 0.9rem;
   border: 2px solid var(--color-border);
   border-radius: 4px;
+}
+
+.comment-status-badge {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  border-radius: 999px;
+  vertical-align: middle;
+}
+
+.badge-visible {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.badge-hidden {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.block-manager {
+  margin-bottom: 1.5rem;
+  padding: 1rem;
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-paper);
+}
+
+.block-input-row {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.block-input-row input {
+  flex: 1;
+  min-width: 220px;
+  padding: 0.5rem 0.7rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.comment-toolbar {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.comment-filter-tabs {
+  display: flex;
+  gap: 0.25rem;
+}
+
+.filter-tab {
+  padding: 0.4rem 0.85rem;
+  font-family: var(--font-body);
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  border: 2px solid var(--color-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.filter-tab.active {
+  background: var(--color-accent);
+  color: var(--color-paper);
+  border-color: var(--color-accent);
+}
+
+.comment-search {
+  flex: 1;
+  min-width: 200px;
+  padding: 0.5rem 0.7rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.pdf-upload-label {
+  font-size: 0.95rem;
+}
+
+.pdf-progress {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  white-space: nowrap;
 }
 
 .comics-section-header {
@@ -2718,6 +3479,139 @@ async function permanentlyDelete(item) {
   align-items: start;
 }
 
+.blog-editor--fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-bg);
+}
+
+.blog-editor-fs-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 2px solid var(--color-border);
+  background: var(--color-paper);
+  flex-shrink: 0;
+}
+
+.blog-editor-fs-title {
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.blog-editor-fs-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.blog-form--fullscreen {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 1rem 1.25rem 1.25rem;
+}
+
+.blog-editor form.blog-form.blog-form--fullscreen:has(.blog-meta-details[open]) {
+  grid-auto-flow: column;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+}
+
+.blog-editor form.blog-form.blog-form--fullscreen:has(.blog-meta-details:not([open])) {
+  grid-auto-flow: column;
+  grid-template-columns: max-content 1fr;
+}
+
+.blog-form--fullscreen .blog-field--content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  
+}
+
+.blog-meta-details {
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-paper);
+}
+
+.blog-meta-details summary {
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+  padding: 0.25rem 0;
+}
+.blog-form--fullscreen .blog-meta-details {
+  max-width: 380px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.blog-form--fullscreen .blog-meta-details:not([open]) {
+  max-width: 10px;
+  width: max-content;
+}
+
+.blog-meta-details:not([open]) summary {
+  white-space: nowrap;
+}
+.blog-meta-details-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.blog-meta-details-grid .blog-field--full {
+  grid-column: 1 / -1;
+}
+
+.blog-form--fullscreen .blog-meta-details-grid {
+  grid-template-columns: 1fr;
+}
+
+.blog-meta-details-grid .blog-field {
+  min-width: 0;
+}
+
+.blog-fs-enter-btn,
+.blog-fs-enter-btn-secondary {
+  margin-left: auto;
+}
+
+.blog-fs-enter-btn-secondary {
+  padding: 0.5rem 1rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 0.9rem;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.blog-fs-enter-btn-secondary:hover {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.blog-form-actions--fs {
+  flex-shrink: 0;
+  padding-top: 0.25rem;
+}
+
 .blog-editor .blog-field {
   display: flex;
   flex-direction: column;
@@ -2739,6 +3633,9 @@ async function permanentlyDelete(item) {
 
 .blog-editor .blog-field input,
 .blog-editor .blog-field select {
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 0.5rem 0.75rem;
   font-family: var(--font-body);
   border: 2px solid var(--color-border);
@@ -2774,7 +3671,7 @@ async function permanentlyDelete(item) {
 
 .blog-cover-preview {
   width: 100%;
-  max-width: 400px;
+  max-width: 100%;
   height: auto;
   border-radius: 8px;
   border: 2px solid var(--color-border);
@@ -2998,6 +3895,37 @@ async function permanentlyDelete(item) {
 .panel-header h2 {
   margin: 0;
   font-size: 1.4rem;
+}
+
+.panel-header-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  width: 100%;
+  flex: 1;
+}
+
+.panel-header-row h2 {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+
+.back-to-list-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: var(--font-body);
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.back-to-list-btn:hover {
+  text-decoration: underline;
 }
 
 .panel-actions {

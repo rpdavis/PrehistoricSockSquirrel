@@ -60,6 +60,8 @@
       <p v-if="comic.createdAt" class="comic-date">
         Published {{ formatDate(comic.createdAt) }}
       </p>
+
+      <CommentsSection v-if="comic.id" collection-name="comics" :doc-id="comic.id" />
     </article>
   </div>
 </template>
@@ -67,6 +69,7 @@
 <script setup>
 import { ref, onMounted, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
+import CommentsSection from '@/components/CommentsSection.vue'
 import { db } from '@/firebase'
 import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy, limit } from 'firebase/firestore'
 

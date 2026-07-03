@@ -4,6 +4,13 @@
     <p class="intro">{{ settings.subscribeIntro }}</p>
     <form v-if="!submitted" class="subscribe-form" @submit.prevent="submit">
       <input
+        v-model="name"
+        type="text"
+        placeholder="Your name (optional)"
+        class="email-input"
+        maxlength="60"
+      />
+      <input
         v-model="email"
         type="email"
         placeholder="your@email.com"
@@ -12,6 +19,16 @@
       />
       <button type="submit" class="submit-btn" :disabled="submitting">
         {{ submitting ? 'Subscribing...' : 'Subscribe' }}
+      </button>
+      <div class="subscribe-or">or</div>
+      <button type="button" class="google-btn" :disabled="submitting" @click="subscribeWithGoogle">
+        <svg viewBox="0 0 48 48" width="16" height="16" aria-hidden="true">
+          <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.7-6.1 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.3-.4-3.5z"/>
+          <path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 16 19 13 24 13c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/>
+          <path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.6 39.6 16.2 44 24 44z"/>
+          <path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C39.9 36 44 30.6 44 24c0-1.3-.1-2.3-.4-3.5z"/>
+        </svg>
+        Subscribe with Google
       </button>
     </form>
     <div v-else class="success">
@@ -23,11 +40,13 @@
 
 <script setup>
 import { ref } from 'vue'
-import { db } from '@/firebase'
-import { collection, addDoc, serverTimestamp } from 'firebase/firestore'
 import { useSiteSettings } from '@/composables/useSiteSettings'
+import { subscribeEmail } from '@/composables/useSubscribe'
+import { useAuth } from '@/composables/useAuth'
 
 const { settings } = useSiteSettings()
+const { signInWithGoogle, user } = useAuth()
+const name = ref('')
 const email = ref('')
 const submitting = ref(false)
 const submitted = ref(false)
@@ -38,14 +57,44 @@ async function submit() {
   submitting.value = true
   error.value = ''
   try {
-    await addDoc(collection(db, 'subscribers'), {
-      email: email.value.trim().toLowerCase(),
-      createdAt: serverTimestamp()
+    await subscribeEmail({
+      email: email.value,
+      name: name.value,
+      verified: false,
+      source: 'form'
     })
     submitted.value = true
   } catch (err) {
     console.error('Subscribe error:', err)
     error.value = 'Something went wrong. Please try again.'
+  } finally {
+    submitting.value = false
+  }
+}
+
+async function subscribeWithGoogle() {
+  submitting.value = true
+  error.value = ''
+  try {
+    await signInWithGoogle()
+    const u = user.value
+    if (!u?.email) {
+      error.value = 'Could not read your Google email. Please try the form instead.'
+      return
+    }
+    await subscribeEmail({
+      email: u.email,
+      name: u.displayName || '',
+      verified: true,
+      uid: u.uid,
+      source: 'google'
+    })
+    submitted.value = true
+  } catch (err) {
+    if (err?.code !== 'auth/popup-closed-by-user' && err?.code !== 'auth/cancelled-popup-request') {
+      console.error('Google subscribe error:', err)
+      error.value = 'Google sign-in failed. Please try again.'
+    }
   } finally {
     submitting.value = false
   }
@@ -110,6 +159,38 @@ async function submit() {
 }
 
 .submit-btn:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
+.subscribe-or {
+  font-size: 0.85rem;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+
+.google-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.7rem 1.5rem;
+  font-size: 1rem;
+  font-family: var(--font-body);
+  font-weight: 700;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.google-btn:hover:not(:disabled) {
+  border-color: var(--color-accent);
+}
+
+.google-btn:disabled {
   opacity: 0.7;
   cursor: not-allowed;
 }

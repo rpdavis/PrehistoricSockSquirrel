@@ -7,14 +7,44 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.token.email));
     }
 
+    // True if the signed-in commenter is blocked by uid, exact email, or domain.
+    function commenterBlocked() {
+      return exists(/databases/$(database)/documents/blockedUsers/$(request.auth.uid))
+        || (request.auth.token.email != null && (
+              exists(/databases/$(database)/documents/blockedEmails/$(request.auth.token.email.lower()))
+              || exists(/databases/$(database)/documents/blockedDomains/$(request.auth.token.email.lower().split('@')[1]))
+           ));
+    }
+
     match /comics/{comicId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
     }
 
+    // Subscribers are keyed by lowercased email so the public form and the
+    // "subscribe while commenting" path dedupe onto the same document.
     match /subscribers/{subscriberId} {
-      allow create: if true;
-      allow read, update, delete: if isAdmin();
+      // A signed-in user owns the record whose id matches their verified email.
+      function ownsSubscription() {
+        return request.auth != null
+          && request.auth.token.email != null
+          && request.auth.token.email.lower() == subscriberId;
+      }
+      // Admins can list everyone; a user can read/remove only their own record.
+      allow get: if isAdmin() || ownsSubscription();
+      allow list: if isAdmin();
+      allow delete: if isAdmin() || ownsSubscription();
+      // Anyone can create/merge a subscription, but the trusted `verified`
+      // flag can only be set true by the authenticated owner of that email.
+      allow create, update: if
+        request.resource.data.email is string
+        && request.resource.data.email.size() <= 200
+        && (
+            !('verified' in request.resource.data)
+            || request.resource.data.verified == false
+            || (request.auth != null && request.auth.token.email != null
+                && request.auth.token.email.lower() == request.resource.data.email)
+           );
     }
 
     match /siteSettings/site {
@@ -49,6 +79,53 @@ service cloud.firestore {
     match /posts/{postId} {
       allow read: if true;
       allow create, update, delete: if isAdmin();
+    }
+
+    // Comments live as a subcollection under any post or comic. One recursive
+    // rule covers both (and any future commentable content).
+    match /{path=**}/comments/{commentId} {
+      // Public can read only visible comments; admins can read everything
+      // (a client query must filter status == 'visible' to satisfy this).
+      allow read: if isAdmin() || resource.data.status == 'visible';
+
+      // Signed-in, non-blocked users may post a comment as themselves. Text is
+      // length-limited and new comments must start visible.
+      allow create: if request.auth != null
+        && request.resource.data.authorUid == request.auth.uid
+        && request.resource.data.status == 'visible'
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.authorName is string
+        && request.resource.data.authorName.size() <= 60
+        // Reject obvious link spam (3 or more URLs).
+        && !request.resource.data.text.matches('(?s)(.*https?://){3,}.*')
+        && !commenterBlocked();
+
+      // Authors may delete their own; admins can hide/show (update) or delete any.
+      allow update: if isAdmin();
+      allow delete: if isAdmin()
+        || (request.auth != null && resource.data.authorUid == request.auth.uid);
+    }
+
+    // Private per-user record holding the commenter's email, readable only by
+    // admins (for moderation). Each user can write only their own record.
+    match /commentAuthors/{uid} {
+      allow read: if isAdmin();
+      allow create, update: if request.auth != null && request.auth.uid == uid;
+      allow delete: if isAdmin();
+    }
+
+    // Admin-maintained block lists. The comment create rule checks these via
+    // exists(); listing/editing is admin-only.
+    match /blockedUsers/{uid} {
+      allow read, write: if isAdmin();
+    }
+    match /blockedEmails/{email} {
+      allow read, write: if isAdmin();
+    }
+    match /blockedDomains/{domain} {
+      allow read, write: if isAdmin();
     }
   }
 }

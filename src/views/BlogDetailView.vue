@@ -20,7 +20,7 @@
           class="tag-link"
         >{{ tag }}</router-link>
       </div>
-      <div class="post-content" v-html="renderedContent"></div>
+      <div class="post-content" v-html="renderedContent" @click="onContentClick"></div>
 
       <nav class="post-nav">
         <router-link v-if="prevPost" :to="`/blog/${prevPost.slug || prevPost.id}`" class="nav-btn">← Previous Post</router-link>
@@ -28,13 +28,34 @@
         <router-link v-if="nextPost" :to="`/blog/${nextPost.slug || nextPost.id}`" class="nav-btn">Next Post →</router-link>
         <span v-else></span>
       </nav>
+
+      <CommentsSection v-if="post.id" collection-name="posts" :doc-id="post.id" />
     </article>
   </div>
+
+  <Teleport to="body">
+    <div
+      v-if="lightboxSrc"
+      class="blog-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Full size image"
+    >
+      <button type="button" class="blog-lightbox-backdrop" aria-label="Close" @click="closeLightbox" />
+      <div class="blog-lightbox-panel">
+        <button type="button" class="blog-lightbox-close" aria-label="Close" @click="closeLightbox">×</button>
+        <img :src="lightboxSrc" alt="" class="blog-lightbox-img" />
+        <button type="button" class="blog-lightbox-done" @click="closeLightbox">Close</button>
+        <p class="blog-lightbox-hint">Tap outside, press Esc, or use Close</p>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import CommentsSection from '@/components/CommentsSection.vue'
 import { db } from '@/firebase'
 import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy, limit } from 'firebase/firestore'
 import { estimateReadTime } from '@/utils/blogUtils'
@@ -44,14 +65,40 @@ const post = ref(null)
 const prevPost = ref(null)
 const nextPost = ref(null)
 const loading = ref(true)
+const lightboxSrc = ref(null)
 
 const readTime = computed(() => {
   if (!post.value?.content) return 0
   return estimateReadTime(post.value.content)
 })
 
-onMounted(() => loadPost())
+onMounted(() => {
+  loadPost()
+  document.addEventListener('keydown', onLightboxKeydown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('keydown', onLightboxKeydown)
+  document.body.style.overflow = ''
+})
 watch(() => route.params.slug, () => loadPost())
+watch(lightboxSrc, (src) => {
+  document.body.style.overflow = src ? 'hidden' : ''
+})
+
+function onContentClick(e) {
+  const link = e.target.closest('a.blog-img-link')
+  if (!link) return
+  e.preventDefault()
+  lightboxSrc.value = link.getAttribute('href')
+}
+
+function closeLightbox() {
+  lightboxSrc.value = null
+}
+
+function onLightboxKeydown(e) {
+  if (e.key === 'Escape' && lightboxSrc.value) closeLightbox()
+}
 
 const VIDEO_EXT_RE = /\.(mp4|webm|mov|m4v|ogv|mkv|m3u8)(\?|$)/i
 const PDF_EXT_RE = /\.pdf(\?|$)/i
@@ -128,6 +175,12 @@ function upgradePostEmbeds(html) {
       const filename = a.getAttribute('data-name') || decodeFilenameFromUrl(href) || ''
       wrapper.replaceWith(buildPdfEmbed(doc, href, filename))
     }
+  })
+
+  // Pass 3: lazy-load all content images (new + existing posts).
+  doc.body.querySelectorAll('img').forEach((img) => {
+    img.setAttribute('loading', 'lazy')
+    img.setAttribute('decoding', 'async')
   })
 
   return doc.body.innerHTML
@@ -389,6 +442,16 @@ function formatDate(timestamp) {
 .post-content :deep(.blog-img-full img),
 .post-content :deep(.blog-img-full figure) { max-width: 100%; }
 
+.post-content :deep(a.blog-img-link) {
+  cursor: zoom-in;
+  display: block;
+  text-decoration: none;
+}
+
+.post-content :deep(a.blog-img-link:hover img) {
+  border-color: var(--color-accent);
+}
+
 .post-content :deep(p) {
   margin: 0 0 1rem;
 }
@@ -524,5 +587,99 @@ function formatDate(timestamp) {
 
 .nav-btn:hover {
   text-decoration: underline;
+}
+</style>
+
+<!-- Teleported to body — global styles so close controls always render on top -->
+<style>
+.blog-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+}
+
+.blog-lightbox-backdrop {
+  position: absolute;
+  inset: 0;
+  border: none;
+  padding: 0;
+  margin: 0;
+  background: rgba(0, 0, 0, 0.88);
+  cursor: zoom-out;
+}
+
+.blog-lightbox-panel {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(100%, 1600px);
+  max-height: calc(100vh - 2rem);
+  pointer-events: none;
+}
+
+.blog-lightbox-panel > * {
+  pointer-events: auto;
+}
+
+.blog-lightbox-close {
+  position: absolute;
+  top: -0.25rem;
+  right: -0.25rem;
+  z-index: 2;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 1.6rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.blog-lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: #fff;
+}
+
+.blog-lightbox-img {
+  max-width: min(100vw - 2rem, 1600px);
+  max-height: calc(100vh - 8rem);
+  width: auto;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+  display: block;
+}
+
+.blog-lightbox-done {
+  padding: 0.5rem 1.5rem;
+  font-family: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.15);
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.blog-lightbox-done:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: #fff;
+}
+
+.blog-lightbox-hint {
+  margin: 0;
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.75);
+  text-align: center;
 }
 </style>

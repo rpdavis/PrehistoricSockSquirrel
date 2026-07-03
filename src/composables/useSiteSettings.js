@@ -18,6 +18,7 @@ const defaults = {
   subscribeIntro: 'Get notified when new comics drop. No spam, just squirrels and socks.',
   subscribeSuccessMessage: "Thanks for subscribing! We'll be in touch.",
   footerText: 'All content © {year} Prehistoric Sock Squirrel',
+  contactEmail: '',
   homeSections: defaultHomeSections
 }
 

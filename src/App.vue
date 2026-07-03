@@ -10,7 +10,7 @@
         <router-link to="/blog" class="nav-link">Blog</router-link>
         <router-link to="/shop" class="nav-link">Shop</router-link>
         <router-link to="/subscribe" class="nav-link">Subscribe</router-link>
-        <router-link v-if="user" to="/admin" class="nav-link nav-admin">Admin</router-link>
+        <router-link v-if="isAdmin" to="/admin" class="nav-link nav-admin">Admin</router-link>
       </nav>
     </header>
     <main class="main" :class="{ 'main--admin': isAdminRoute }">
@@ -25,13 +25,15 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { auth } from '@/firebase'
+import { auth, db } from '@/firebase'
 import { onAuthStateChanged } from 'firebase/auth'
+import { doc, getDoc } from 'firebase/firestore'
 import { useSiteSettings, loadSiteSettings } from '@/composables/useSiteSettings'
 import { loadTheme } from '@/composables/useTheme'
 
 const route = useRoute()
 const user = ref(null)
+const isAdmin = ref(false)
 const isAdminRoute = computed(() => route.path === '/admin')
 const { settings } = useSiteSettings()
 
@@ -43,8 +45,20 @@ const footerText = computed(() => {
 onMounted(() => {
   loadSiteSettings()
   loadTheme()
-  onAuthStateChanged(auth, (u) => {
+  onAuthStateChanged(auth, async (u) => {
     user.value = u
+    // The Admin link only shows for real admins (membership in the `admins`
+    // collection), not just any signed-in commenter.
+    if (u?.email) {
+      try {
+        const snap = await getDoc(doc(db, 'admins', u.email))
+        isAdmin.value = snap.exists()
+      } catch {
+        isAdmin.value = false
+      }
+    } else {
+      isAdmin.value = false
+    }
   })
 })
 </script>

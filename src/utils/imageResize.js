@@ -1,7 +1,7 @@
 /**
  * Resize an image File to a target width using Canvas API.
  * Returns a JPEG Blob suitable for uploading.
- * For blog images: 1024px @ 0.8 quality balances quality and file size.
+ * Blog content images use two passes: ~720px display + ~1600px full (see BlogEditor).
  */
 export function resizeImage(file, maxWidth = 400, quality = 0.7) {
   return new Promise((resolve, reject) => {
