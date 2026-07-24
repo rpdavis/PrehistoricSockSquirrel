@@ -20,6 +20,14 @@
           Video file (MP4, MOV, WebM) or animated GIF
           <input type="file" accept="video/*,image/gif" @change="onFileChange" />
         </label>
+        <div class="drive-row">
+          <DrivePickerBtn
+            label="Video from Drive"
+            view-id="DOCS_VIDEOS"
+            :mime-types="['video/*']"
+            @picked="onDriveVideoPicked"
+          />
+        </div>
         <p v-if="form.file" class="hint">Selected: {{ form.file.name }} ({{ mb(form.file.size) }} MB)</p>
       </template>
 
@@ -109,6 +117,7 @@ import {
 const storage = getStorage(app)
 import { resizeImage } from '@/utils/imageResize'
 import { parseVideoUrl, videoThumbnail } from '@/utils/videoEmbed'
+import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
 
 const MAX_VIDEO_BYTES = 200 * 1024 * 1024 // 200 MB
 
@@ -175,21 +184,32 @@ function sourceLabel(v) {
   return 'Video'
 }
 
-function onFileChange(e) {
-  const file = e.target.files?.[0]
-  e.target.value = ''
-  if (!file) return
+// Validates a chosen file (local or Drive) and stashes it on the form.
+// Returns true when accepted.
+function selectFile(file) {
+  if (!file) return false
   const okType = file.type.startsWith('video/') || file.type === 'image/gif'
   if (!okType) {
     error.value = 'Please choose a video file or an animated GIF.'
-    return
+    return false
   }
   if (file.size > MAX_VIDEO_BYTES) {
     error.value = `File is too large (${mb(file.size)} MB). Max is ${MAX_VIDEO_BYTES / 1024 / 1024} MB. Compress it or use a YouTube/Vimeo link.`
-    return
+    return false
   }
   error.value = ''
   form.value.file = file
+  return true
+}
+
+function onFileChange(e) {
+  const file = e.target.files?.[0]
+  e.target.value = ''
+  selectFile(file)
+}
+
+function onDriveVideoPicked(files) {
+  selectFile(files?.[0])
 }
 
 function onThumbChange(e) {
@@ -429,6 +449,11 @@ async function removeVideo(v) {
   background: var(--color-accent);
   color: var(--color-paper);
   border-color: var(--color-accent);
+}
+
+.drive-row {
+  display: flex;
+  gap: 0.5rem;
 }
 
 .progress-wrap {
