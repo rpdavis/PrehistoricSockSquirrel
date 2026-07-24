@@ -37,6 +37,7 @@
 
           <span class="sidebar-group-label">Content</span>
           <button class="sidebar-link" :class="{ active: activeSection === 'comics' }" @click="selectSection('comics')">Comics</button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'videos' }" @click="selectSection('videos')">Videos</button>
           <button class="sidebar-link" :class="{ active: activeSection === 'blog' }" @click="selectSection('blog')">Blog Posts</button>
           <button class="sidebar-link" :class="{ active: activeSection === 'shop' }" @click="selectSection('shop')">Shop</button>
 
@@ -72,6 +73,9 @@
             <button class="dash-card" @click="selectSection('subscribers')">
               <span class="dash-card-num">{{ subscriberCount }}</span>
               <span class="dash-card-label">Subscribers</span>
+            </button>
+            <button class="dash-card" @click="selectSection('videos')">
+              <span class="dash-card-label">Manage Videos &rarr;</span>
             </button>
             <button class="dash-card" @click="selectSection('blog')">
               <span class="dash-card-label">Manage Blog &rarr;</span>
@@ -307,6 +311,8 @@
                   :placeholder="`Caption for page ${i + 1} (optional)`"
                   class="page-text-input"
                 />
+                <button type="button" class="action-btn" :disabled="i === 0" :title="`Move page ${i + 1} up`" @click="movePendingPage(i, -1)">↑</button>
+                <button type="button" class="action-btn" :disabled="i === form.pageFiles.length - 1" :title="`Move page ${i + 1} down`" @click="movePendingPage(i, 1)">↓</button>
                 <button type="button" class="action-btn" :title="`Crop page ${i + 1}`" @click="cropPendingPage(i)">Crop</button>
                 <button type="button" class="action-btn" :title="`Split page ${i + 1} into multiple pages`" @click="splitPendingPage(i)">Split</button>
                 <button type="button" class="action-btn delete-btn" :title="`Remove page ${i + 1}`" @click="removePendingPage(i)">×</button>
@@ -713,6 +719,10 @@
       </section>
 
       <!-- Comics panel -->
+      <section v-if="activeSection === 'videos'" class="admin-panel">
+        <VideosAdmin />
+      </section>
+
       <section v-if="activeSection === 'comics'" class="admin-panel comics-section">
         <div class="comics-section-header">
           <h2>Comics</h2>
@@ -817,6 +827,20 @@
                     <button
                       type="button"
                       class="action-btn"
+                      :disabled="editingPageBusy.comicId === c.id || i === 0"
+                      :title="`Move page ${i + 1} up`"
+                      @click="moveExistingPage(c, i, -1)"
+                    >↑</button>
+                    <button
+                      type="button"
+                      class="action-btn"
+                      :disabled="editingPageBusy.comicId === c.id || i === c.imageUrls.length - 1"
+                      :title="`Move page ${i + 1} down`"
+                      @click="moveExistingPage(c, i, 1)"
+                    >↓</button>
+                    <button
+                      type="button"
+                      class="action-btn"
                       :disabled="editingPageBusy.comicId === c.id"
                       :title="`Crop page ${i + 1}`"
                       @click="cropExistingPage(c, i)"
@@ -828,8 +852,23 @@
                       :title="`Split page ${i + 1} into multiple pages`"
                       @click="splitExistingPage(c, i)"
                     >{{ editingPageBusy.comicId === c.id && editingPageBusy.index === i && editingPageBusy.kind === 'split' ? '…' : 'Split' }}</button>
+                    <button
+                      type="button"
+                      class="action-btn delete-btn"
+                      :disabled="editingPageBusy.comicId === c.id"
+                      :title="`Delete page ${i + 1}`"
+                      @click="deleteExistingPage(c, i)"
+                    >{{ editingPageBusy.comicId === c.id && editingPageBusy.index === i && editingPageBusy.kind === 'delete' ? '…' : 'Delete' }}</button>
                   </div>
-                  <p class="hint">Crop/Split saves immediately to this comic. Use "Replace pages" below if you want to upload a fresh set instead.</p>
+                  <div class="page-texts-actions">
+                    <button
+                      type="button"
+                      class="action-btn delete-btn"
+                      :disabled="editingPageBusy.comicId === c.id"
+                      @click="deleteAllPages(c)"
+                    >{{ editingPageBusy.comicId === c.id && editingPageBusy.kind === 'delete-all' ? 'Deleting…' : 'Delete all pages' }}</button>
+                  </div>
+                  <p class="hint">Crop/Split/Delete saves immediately to this comic. Use "Add pages" below to append more pages.</p>
                 </div>
 
                 <div class="upload-row">
@@ -844,7 +883,7 @@
                 </div>
 
                 <div class="upload-row">
-                  <label>Replace pages <input type="file" accept="image/*" multiple @change="onEditPagesChange" /></label>
+                  <label>Add pages <input type="file" accept="image/*" multiple @change="onEditPagesChange" /></label>
                   <DrivePickerBtn label="Pages from Drive" multiple @picked="onDriveEditPages" />
                 </div>
                 <div class="upload-row">
@@ -862,7 +901,7 @@
                   </span>
                 </div>
                 <div v-if="editForm.pageFiles.length" class="page-texts-section">
-                  <span class="page-texts-label">New pages ({{ editForm.pageFiles.length }}) — will REPLACE all existing pages on Save:</span>
+                  <span class="page-texts-label">New pages ({{ editForm.pageFiles.length }}) — will be ADDED after existing pages on Save:</span>
                   <div v-for="(file, i) in editForm.pageFiles" :key="`new-${i}`" class="pending-page-row">
                     <img :src="fileThumbUrl(file)" class="pending-page-thumb" :alt="`Page ${i + 1} preview`" />
                     <span class="pending-page-label">Page {{ i + 1 }} · {{ file.name }}</span>
@@ -872,6 +911,8 @@
                       :placeholder="`Caption for page ${i + 1}`"
                       class="page-text-input"
                     />
+                    <button type="button" class="action-btn" :disabled="i === 0" :title="`Move page ${i + 1} up`" @click="movePendingEditPage(i, -1)">↑</button>
+                    <button type="button" class="action-btn" :disabled="i === editForm.pageFiles.length - 1" :title="`Move page ${i + 1} down`" @click="movePendingEditPage(i, 1)">↓</button>
                     <button type="button" class="action-btn" :title="`Crop page ${i + 1}`" @click="cropPendingEditPage(i)">Crop</button>
                     <button type="button" class="action-btn" :title="`Split page ${i + 1}`" @click="splitPendingEditPage(i)">Split</button>
                     <button type="button" class="action-btn delete-btn" :title="`Remove`" @click="removePendingEditPage(i)">×</button>
@@ -911,7 +952,8 @@ import { useRoute, useRouter } from 'vue-router'
 import BlogEditor from '@/components/BlogEditor.vue'
 import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
 import HomeLayoutEditor from '@/components/admin/HomeLayoutEditor.vue'
-import { auth, db, storage } from '@/firebase'
+import VideosAdmin from '@/components/admin/VideosAdmin.vue'
+import { app, auth, db } from '@/firebase'
 import {
   GoogleAuthProvider,
   signInWithPopup,
@@ -949,9 +991,11 @@ import {
   saveCustomPreset,
   deleteCustomPreset
 } from '@/composables/useTheme'
-import { ref as storageRef, uploadBytes, getDownloadURL, deleteObject, listAll } from 'firebase/storage'
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject, listAll } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
 import ImageCropperModal from '@/components/ImageCropperModal.vue'
+
+const storage = getStorage(app)
 
 const user = ref(null)
 const isAdmin = ref(false)
@@ -1448,11 +1492,11 @@ async function onEditPagesPdfChange(e) {
       alert('That PDF has no pages.')
       return
     }
+    // Align captions with the current "new pages" set (startEdit seeds
+    // pageTexts with the existing-page captions, which don't apply here).
+    const base = editForm.value.pageFiles.map((_, i) => editForm.value.pageTexts[i] || '')
     editForm.value.pageFiles = [...editForm.value.pageFiles, ...images]
-    editForm.value.pageTexts = [
-      ...editForm.value.pageTexts,
-      ...Array(images.length).fill('')
-    ]
+    editForm.value.pageTexts = [...base, ...Array(images.length).fill('')]
   } catch (err) {
     console.error('PDF conversion failed:', err)
     alert('Could not read that PDF: ' + (err.message || err))
@@ -1620,6 +1664,18 @@ function removePendingPage(index) {
   form.value.pageTexts = nextTexts
 }
 
+function movePendingPage(index, delta) {
+  const target = index + delta
+  if (target < 0 || target >= form.value.pageFiles.length) return
+  const files = [...form.value.pageFiles]
+  ;[files[index], files[target]] = [files[target], files[index]]
+  const texts = [...form.value.pageTexts]
+  while (texts.length < files.length) texts.push('')
+  ;[texts[index], texts[target]] = [texts[target], texts[index]]
+  form.value.pageFiles = files
+  form.value.pageTexts = texts
+}
+
 function cropPendingCover() {
   const file = form.value.coverFile
   if (!file) return
@@ -1680,6 +1736,18 @@ function removePendingEditPage(index) {
   nextTexts.splice(index, 1)
   editForm.value.pageFiles = next
   editForm.value.pageTexts = nextTexts
+}
+
+function movePendingEditPage(index, delta) {
+  const target = index + delta
+  if (target < 0 || target >= editForm.value.pageFiles.length) return
+  const files = [...editForm.value.pageFiles]
+  ;[files[index], files[target]] = [files[target], files[index]]
+  const texts = [...editForm.value.pageTexts]
+  while (texts.length < files.length) texts.push('')
+  ;[texts[index], texts[target]] = [texts[target], texts[index]]
+  editForm.value.pageFiles = files
+  editForm.value.pageTexts = texts
 }
 
 function cropPendingEditCover() {
@@ -1929,6 +1997,139 @@ async function splitExistingPage(comic, index) {
       }
     }
   })
+}
+
+// ----- Delete a single already-uploaded page (saves immediately) -----
+async function deleteExistingPage(comic, index) {
+  if (!comic.imageUrls?.length) return
+  if (!confirm(`Delete page ${index + 1} of "${comic.title}"? This cannot be undone.`)) return
+  editingPageBusy.value = { comicId: comic.id, index, kind: 'delete' }
+  try {
+    const nextUrls = [...comic.imageUrls]
+    nextUrls.splice(index, 1)
+
+    const nextTexts = comic.pageTexts ? [...comic.pageTexts] : comic.imageUrls.map(() => '')
+    while (nextTexts.length < comic.imageUrls.length) nextTexts.push('')
+    nextTexts.splice(index, 1)
+
+    const updates = { imageUrls: nextUrls, pageTexts: nextTexts }
+
+    // If we removed the cover (page 1), repoint cover + regenerate its thumbnail.
+    if (index === 0) {
+      updates.coverUrl = nextUrls[0] || null
+      updates.thumbnailUrl = null
+      if (nextUrls[0]) {
+        try {
+          const res = await fetch(nextUrls[0], { mode: 'cors' })
+          const blob = await res.blob()
+          const fileLike = new File([blob], 'cover.jpg', { type: blob.type || 'image/jpeg' })
+          const thumbBlob = await resizeImage(fileLike)
+          const thumbPath = `comics/${comic.id}/thumb_cover_${Date.now()}.jpg`
+          const thumbRef = storageRef(storage, thumbPath)
+          await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
+          updates.thumbnailUrl = await getDownloadURL(thumbRef)
+        } catch (err) {
+          console.error('Thumbnail regenerate failed:', err)
+          updates.thumbnailUrl = nextUrls[0]
+        }
+      }
+    }
+
+    await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+    comic.imageUrls = nextUrls
+    comic.pageTexts = nextTexts
+    if ('coverUrl' in updates) comic.coverUrl = updates.coverUrl
+    if ('thumbnailUrl' in updates) comic.thumbnailUrl = updates.thumbnailUrl
+    // Keep the open edit form's captions aligned with the removed page.
+    if (editingId.value === comic.id) {
+      const t = [...(editForm.value.pageTexts || [])]
+      t.splice(index, 1)
+      editForm.value.pageTexts = t
+    }
+  } catch (err) {
+    console.error('Delete page failed:', err)
+    alert('Could not delete page: ' + (err.message || err))
+  } finally {
+    editingPageBusy.value = { comicId: null, index: null, kind: null }
+  }
+}
+
+// ----- Delete every page of a comic (saves immediately) -----
+async function deleteAllPages(comic) {
+  if (!comic.imageUrls?.length) return
+  if (!confirm(`Delete ALL ${comic.imageUrls.length} pages from "${comic.title}"? This cannot be undone.`)) return
+  editingPageBusy.value = { comicId: comic.id, index: null, kind: 'delete-all' }
+  try {
+    const updates = { imageUrls: [], pageTexts: [], coverUrl: null, thumbnailUrl: null }
+    await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+    comic.imageUrls = []
+    comic.pageTexts = []
+    comic.coverUrl = null
+    comic.thumbnailUrl = null
+    if (editingId.value === comic.id) {
+      editForm.value.pageTexts = []
+    }
+  } catch (err) {
+    console.error('Delete all pages failed:', err)
+    alert('Could not delete pages: ' + (err.message || err))
+  } finally {
+    editingPageBusy.value = { comicId: null, index: null, kind: null }
+  }
+}
+
+// ----- Reorder an already-uploaded page (saves immediately) -----
+async function moveExistingPage(comic, index, delta) {
+  if (!comic.imageUrls?.length) return
+  const target = index + delta
+  if (target < 0 || target >= comic.imageUrls.length) return
+  editingPageBusy.value = { comicId: comic.id, index, kind: delta < 0 ? 'up' : 'down' }
+  try {
+    const nextUrls = [...comic.imageUrls]
+    ;[nextUrls[index], nextUrls[target]] = [nextUrls[target], nextUrls[index]]
+
+    // Prefer any unsaved caption edits from the open form as the source order.
+    const editingThis = editingId.value === comic.id && Array.isArray(editForm.value.pageTexts)
+    const nextTexts = editingThis
+      ? [...editForm.value.pageTexts]
+      : (comic.pageTexts ? [...comic.pageTexts] : comic.imageUrls.map(() => ''))
+    while (nextTexts.length < comic.imageUrls.length) nextTexts.push('')
+    ;[nextTexts[index], nextTexts[target]] = [nextTexts[target], nextTexts[index]]
+
+    const updates = { imageUrls: nextUrls, pageTexts: nextTexts }
+
+    // If the first page changed, repoint cover + regenerate its thumbnail.
+    if (index === 0 || target === 0) {
+      updates.coverUrl = nextUrls[0] || null
+      updates.thumbnailUrl = null
+      if (nextUrls[0]) {
+        try {
+          const res = await fetch(nextUrls[0], { mode: 'cors' })
+          const blob = await res.blob()
+          const fileLike = new File([blob], 'cover.jpg', { type: blob.type || 'image/jpeg' })
+          const thumbBlob = await resizeImage(fileLike)
+          const thumbPath = `comics/${comic.id}/thumb_cover_${Date.now()}.jpg`
+          const thumbRef = storageRef(storage, thumbPath)
+          await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
+          updates.thumbnailUrl = await getDownloadURL(thumbRef)
+        } catch (err) {
+          console.error('Thumbnail regenerate failed:', err)
+          updates.thumbnailUrl = nextUrls[0]
+        }
+      }
+    }
+
+    await updateDoc(firestoreDoc(db, 'comics', comic.id), updates)
+    comic.imageUrls = nextUrls
+    comic.pageTexts = nextTexts
+    if ('coverUrl' in updates) comic.coverUrl = updates.coverUrl
+    if ('thumbnailUrl' in updates) comic.thumbnailUrl = updates.thumbnailUrl
+    if (editingThis) editForm.value.pageTexts = [...nextTexts]
+  } catch (err) {
+    console.error('Reorder failed:', err)
+    alert('Could not reorder pages: ' + (err.message || err))
+  } finally {
+    editingPageBusy.value = { comicId: null, index: null, kind: null }
+  }
 }
 
 async function uploadComic() {
@@ -2218,51 +2419,65 @@ async function saveEdit(comicId) {
       slug: slugify(editForm.value.title)
     }
 
-    const hasNewCover = editForm.value.coverFile
+    const comic = adminComics.value.find((c) => c.id === comicId)
+    const hasNewCover = !!editForm.value.coverFile
     const hasNewPages = editForm.value.pageFiles.length > 0
 
     if (hasNewCover || hasNewPages) {
-      const storageId = `comic_${Date.now()}`
-      const imageUrls = []
+      // Upload into this comic's own folder and APPEND to whatever it already
+      // has, rather than replacing the whole set.
+      const storageId = comicId
+      const existingUrls = comic?.imageUrls ? [...comic.imageUrls] : []
+      const existingTexts = comic?.pageTexts ? [...comic.pageTexts] : existingUrls.map(() => '')
+      while (existingTexts.length < existingUrls.length) existingTexts.push('')
 
-      const coverFile = editForm.value.coverFile || editForm.value.pageFiles[0]
-      const filesToUpload = coverFile
-        ? [coverFile, ...editForm.value.pageFiles.filter(f => f !== coverFile)]
-        : editForm.value.pageFiles
+      const nextUrls = [...existingUrls]
+      const nextTexts = [...existingTexts]
 
-      for (const file of filesToUpload) {
-        const prepared = await prepareComicPageUpload(file)
-        const path = `comics/${storageId}/${prepared.fileName}`
-        const sRef = storageRef(storage, path)
-        await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
-        const url = await getDownloadURL(sRef)
-        imageUrls.push(url)
-      }
-
-      if (imageUrls.length > 0) {
-        updates.imageUrls = imageUrls
-        updates.coverUrl = imageUrls[0]
-
-        const pt = (editForm.value.pageTexts || []).map(t => (t || '').trim())
-        const hasSeparateCover = coverFile && coverFile !== editForm.value.pageFiles[0]
-        const pageTexts = hasSeparateCover ? ['', ...pt] : pt
-        updates.pageTexts = pageTexts.length === imageUrls.length ? pageTexts : imageUrls.map(() => '')
-
-        const thumbSource = editForm.value.coverFile || editForm.value.pageFiles[0]
-        if (thumbSource) {
-          try {
-            const thumbBlob = await resizeImage(thumbSource)
-            const thumbPath = `comics/${storageId}/thumb_cover.jpg`
-            const thumbRef = storageRef(storage, thumbPath)
-            await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
-            updates.thumbnailUrl = await getDownloadURL(thumbRef)
-          } catch (err) {
-            console.error('Thumbnail generation failed:', err)
-          }
+      // Append any new pages to the end.
+      if (hasNewPages) {
+        const newTexts = (editForm.value.pageTexts || []).map(t => (t || '').trim())
+        for (let i = 0; i < editForm.value.pageFiles.length; i++) {
+          const file = editForm.value.pageFiles[i]
+          const prepared = await prepareComicPageUpload(file)
+          const path = `comics/${storageId}/added_${Date.now()}_p${i + 1}_${prepared.fileName}`
+          const sRef = storageRef(storage, path)
+          await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
+          const url = await getDownloadURL(sRef)
+          nextUrls.push(url)
+          nextTexts.push(newTexts[i] || '')
         }
       }
+
+      // Replace the cover in place (or seed it if there were no pages yet).
+      if (hasNewCover) {
+        const prepared = await prepareComicPageUpload(editForm.value.coverFile)
+        const path = `comics/${storageId}/cover_${Date.now()}_${prepared.fileName}`
+        const sRef = storageRef(storage, path)
+        await uploadBytes(sRef, prepared.blob, { contentType: prepared.contentType })
+        const coverUrl = await getDownloadURL(sRef)
+        if (nextUrls.length === 0) {
+          nextUrls.push(coverUrl)
+          nextTexts.push('')
+        } else {
+          nextUrls[0] = coverUrl
+        }
+        updates.coverUrl = coverUrl
+        try {
+          const thumbBlob = await resizeImage(editForm.value.coverFile)
+          const thumbPath = `comics/${storageId}/thumb_cover_${Date.now()}.jpg`
+          const thumbRef = storageRef(storage, thumbPath)
+          await uploadBytes(thumbRef, thumbBlob, { contentType: 'image/jpeg' })
+          updates.thumbnailUrl = await getDownloadURL(thumbRef)
+        } catch (err) {
+          console.error('Thumbnail generation failed:', err)
+        }
+      }
+
+      updates.imageUrls = nextUrls
+      updates.pageTexts = nextTexts
+      if (!updates.coverUrl && nextUrls[0]) updates.coverUrl = nextUrls[0]
     } else {
-      const comic = adminComics.value.find((c) => c.id === comicId)
       const urls = comic?.imageUrls || []
       const pt = (editForm.value.pageTexts || []).map(t => (t || '').trim())
       updates.pageTexts = urls.length > 0 ? pt.slice(0, urls.length).concat(Array(Math.max(0, urls.length - pt.length)).fill('')) : []
@@ -3353,6 +3568,12 @@ async function permanentlyDelete(item) {
   font-size: 0.9rem;
   color: var(--color-accent);
   margin-bottom: 0.75rem;
+}
+
+.page-texts-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0.5rem 0 0.25rem;
 }
 
 .page-text-row {

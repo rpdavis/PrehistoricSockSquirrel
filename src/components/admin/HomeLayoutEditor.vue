@@ -57,9 +57,11 @@
 
 <script setup>
 import { ref, watch } from 'vue'
-import { storage } from '@/firebase'
-import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
+import { app } from '@/firebase'
+import { getStorage, ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
+
+const storage = getStorage(app)
 
 const props = defineProps({
   modelValue: { type: Array, default: () => [] }
@@ -87,6 +89,7 @@ watch(
 const BUILTIN_LABELS = {
   hero: 'Hero (title + subtitle)',
   comics: 'Latest Comics',
+  videos: 'Videos',
   blog: 'Latest from the Blog'
 }
 const uploadingId = ref(null)
@@ -95,7 +98,7 @@ function isCustom(s) {
   return s.type === 'text' || s.type === 'image'
 }
 function hasCount(s) {
-  return s.id === 'comics' || s.id === 'blog'
+  return s.id === 'comics' || s.id === 'blog' || s.id === 'videos'
 }
 function label(s) {
   if (BUILTIN_LABELS[s.id]) return BUILTIN_LABELS[s.id]

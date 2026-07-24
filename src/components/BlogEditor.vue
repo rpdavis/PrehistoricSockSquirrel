@@ -98,15 +98,30 @@
   </Teleport>
 </template>
 
-<script setup>
+<script>
 import 'trix/dist/trix.css'
 import Trix from 'trix'
 
+// Allow YouTube/Vimeo iframes in Trix (for video embeds). This plain <script>
+// block runs once at module load (before any <trix-editor> mounts) — it lives
+// here instead of main.js so visitors who never open the editor don't
+// download Trix at all.
+document.addEventListener('trix-before-initialize', () => {
+  if (Trix?.config?.dompurify) {
+    Trix.config.dompurify.ADD_TAGS = [...(Trix.config.dompurify.ADD_TAGS || []), 'iframe']
+    Trix.config.dompurify.ADD_ATTR = [...(Trix.config.dompurify.ADD_ATTR || []), 'allow', 'allowfullscreen', 'frameborder', 'src', 'width', 'height', 'title', 'class', 'alt']
+  }
+})
+</script>
+
+<script setup>
 import { ref, computed, watch, onMounted, onUpdated, onBeforeUnmount, nextTick } from 'vue'
-import { storage } from '@/firebase'
-import { ref as storageRef, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
+import { app } from '@/firebase'
+import { getStorage, ref as storageRef, uploadBytes, uploadBytesResumable, getDownloadURL } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
 import DrivePickerBtn from '@/components/DrivePickerBtn.vue'
+
+const storage = getStorage(app)
 
 const props = defineProps({
   modelValue: { type: String, default: '' },

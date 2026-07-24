@@ -20,6 +20,18 @@ const routes = [
     meta: { title: 'Comic' }
   },
   {
+    path: '/videos',
+    name: 'videos',
+    component: () => import('@/views/VideosView.vue'),
+    meta: { title: 'Videos' }
+  },
+  {
+    path: '/videos/:slug',
+    name: 'video-detail',
+    component: () => import('@/views/VideoDetailView.vue'),
+    meta: { title: 'Video' }
+  },
+  {
     path: '/blog',
     name: 'blog',
     component: () => import('@/views/BlogView.vue'),

@@ -21,6 +21,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /videos/{videoId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
     // Subscribers are keyed by lowercased email so the public form and the
     // "subscribe while commenting" path dedupe onto the same document.
     match /subscribers/{subscriberId} {

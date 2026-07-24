@@ -7,8 +7,19 @@ import { doc, getDoc, setDoc } from 'firebase/firestore'
 export const defaultHomeSections = [
   { id: 'hero', visible: true },
   { id: 'comics', visible: true, count: 3 },
+  { id: 'videos', visible: true, count: 3 },
   { id: 'blog', visible: true, count: 3 }
 ]
+
+// Ensures any newly-added built-in sections (e.g. 'videos') appear even for
+// sites whose saved layout predates them. Missing built-ins are appended in
+// their default order; saved order and custom blocks are preserved.
+export function mergeHomeSections(saved) {
+  if (!Array.isArray(saved) || saved.length === 0) return [...defaultHomeSections]
+  const present = new Set(saved.map((s) => s.id))
+  const missing = defaultHomeSections.filter((s) => !present.has(s.id))
+  return [...saved, ...missing]
+}
 
 const defaults = {
   siteName: 'Prehistoric Sock Squirrel',
@@ -39,7 +50,8 @@ export async function loadSiteSettings() {
   try {
     const snap = await getDoc(doc(db, 'siteSettings', 'site'))
     if (snap.exists()) {
-      settings.value = { ...defaults, ...snap.data() }
+      const data = snap.data()
+      settings.value = { ...defaults, ...data, homeSections: mergeHomeSections(data.homeSections) }
     } else {
       settings.value = { ...defaults }
     }

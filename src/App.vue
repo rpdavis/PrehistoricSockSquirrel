@@ -7,6 +7,7 @@
       <nav class="nav">
         <router-link to="/" class="nav-link">Home</router-link>
         <router-link to="/comics" class="nav-link">Comics</router-link>
+        <router-link to="/videos" class="nav-link">Videos</router-link>
         <router-link to="/blog" class="nav-link">Blog</router-link>
         <router-link to="/shop" class="nav-link">Shop</router-link>
         <router-link to="/subscribe" class="nav-link">Subscribe</router-link>

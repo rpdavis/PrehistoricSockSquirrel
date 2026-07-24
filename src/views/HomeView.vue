@@ -55,6 +55,32 @@
         <router-link to="/comics" class="view-all-link">View all comics →</router-link>
       </section>
 
+      <section v-else-if="section.id === 'videos' && videos.length > 0" class="latest-videos">
+        <h2 class="section-title">Videos</h2>
+        <div class="video-grid">
+          <router-link
+            v-for="video in videos.slice(0, section.count || 3)"
+            :key="video.id"
+            :to="`/videos/${video.slug || video.id}`"
+            class="video-card"
+          >
+            <div class="video-thumb">
+              <img
+                v-if="videoThumb(video)"
+                :src="videoThumb(video)"
+                :alt="video.title"
+                loading="lazy"
+              />
+              <div v-else class="video-placeholder">▶</div>
+              <span class="video-play-badge">▶</span>
+            </div>
+            <h3 class="video-title">{{ video.title }}</h3>
+            <p v-if="video.description" class="video-desc">{{ truncate(video.description, 80) }}</p>
+          </router-link>
+        </div>
+        <router-link to="/videos" class="view-all-link">View all videos →</router-link>
+      </section>
+
       <section v-else-if="section.type === 'text' && (section.title || section.body)" class="home-block home-block--text">
         <h2 v-if="section.title" class="section-title">{{ section.title }}</h2>
         <p v-if="section.body" class="home-block-body">{{ section.body }}</p>
@@ -103,11 +129,17 @@ import { db } from '@/firebase'
 import { collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore'
 import { useSiteSettings, defaultHomeSections } from '@/composables/useSiteSettings'
 import { estimateReadTime } from '@/utils/blogUtils'
+import { videoThumbnail } from '@/utils/videoEmbed'
 
 const { settings } = useSiteSettings()
 const comics = ref([])
 const loading = ref(true)
 const blogPosts = ref([])
+const videos = ref([])
+
+function videoThumb(video) {
+  return video.thumbnailUrl || videoThumbnail(video) || ''
+}
 
 // Sections to render, in admin-configured order, skipping hidden ones.
 const visibleSections = computed(() => {
@@ -133,22 +165,38 @@ const heroSectionClass = computed(() => {
 })
 
 onMounted(async () => {
-  try {
-    const [comicsSnap, postsSnap] = await Promise.all([
-      getDocs(query(collection(db, 'comics'), orderBy('createdAt', 'desc'), limit(12))),
-      getDocs(query(
-        collection(db, 'posts'),
-        where('status', '==', 'published'),
-        orderBy('createdAt', 'desc'),
-        limit(12)
-      ))
-    ])
-    comics.value = comicsSnap.docs
+  // allSettled (not all) so one failing query — e.g. a rules change that
+  // hasn't been deployed for a new collection — can't blank the whole page.
+  const [comicsRes, postsRes, videosRes] = await Promise.allSettled([
+    getDocs(query(collection(db, 'comics'), orderBy('createdAt', 'desc'), limit(12))),
+    getDocs(query(
+      collection(db, 'posts'),
+      where('status', '==', 'published'),
+      orderBy('createdAt', 'desc'),
+      limit(12)
+    )),
+    getDocs(query(collection(db, 'videos'), orderBy('createdAt', 'desc'), limit(12)))
+  ])
+
+  if (comicsRes.status === 'fulfilled') {
+    comics.value = comicsRes.value.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .filter(c => !c.deletedAt)
+  } else {
+    console.error('Error loading comics:', comicsRes.reason)
+  }
 
+  if (videosRes.status === 'fulfilled') {
+    videos.value = videosRes.value.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .filter(v => !v.deletedAt)
+  } else {
+    console.error('Error loading videos:', videosRes.reason)
+  }
+
+  if (postsRes.status === 'fulfilled') {
     const now = new Date()
-    const posts = postsSnap.docs
+    blogPosts.value = postsRes.value.docs
       .map((doc) => {
         const d = doc.data()
         return { id: doc.id, ...d, readTime: estimateReadTime(d.content) }
@@ -159,12 +207,11 @@ onMounted(async () => {
         if (!scheduled) return true
         return new Date(scheduled) <= now
       })
-    blogPosts.value = posts
-  } catch (err) {
-    console.error('Error loading home content:', err)
-  } finally {
-    loading.value = false
+  } else {
+    console.error('Error loading posts:', postsRes.reason)
   }
+
+  loading.value = false
 })
 
 function truncate(str, len) {
@@ -338,6 +385,86 @@ function formatDate(timestamp) {
 }
 
 .comic-desc {
+  margin: 0.5rem 1rem 1rem;
+  font-size: 0.95rem;
+  color: var(--color-accent);
+}
+
+/* Latest videos section */
+.latest-videos {
+  margin-top: 2.5rem;
+  padding-top: 2rem;
+  border-top: 3px dashed var(--color-border);
+}
+
+.video-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 1.5rem;
+}
+
+.video-card {
+  text-decoration: none;
+  color: inherit;
+  background: var(--color-paper);
+  border: 3px solid var(--color-border);
+  border-radius: 8px;
+  overflow: hidden;
+  transition: transform 0.2s, box-shadow 0.2s;
+}
+
+.video-card:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.15);
+}
+
+.video-thumb {
+  position: relative;
+  aspect-ratio: 16/9;
+  background: var(--color-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.video-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.video-placeholder {
+  font-size: 3rem;
+  color: var(--color-border);
+}
+
+.video-play-badge {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 3.25rem;
+  height: 3.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.4rem;
+  color: #fff;
+  background: rgba(44, 24, 16, 0.6);
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  padding-left: 0.2rem;
+  pointer-events: none;
+}
+
+.video-title {
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  margin: 0.75rem 1rem 0;
+  letter-spacing: 1px;
+}
+
+.video-desc {
   margin: 0.5rem 1rem 1rem;
   font-size: 0.95rem;
   color: var(--color-accent);

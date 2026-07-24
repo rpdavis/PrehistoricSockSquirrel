@@ -84,13 +84,16 @@ const lightboxCloseRef = ref(null)
 
 onMounted(() => loadComic())
 
-watch(lightboxUrl, (url) => {
+watch(lightboxUrl, (url, _oldUrl, onCleanup) => {
   if (url) {
     const onEscape = (e) => {
       if (e.key === 'Escape') closeLightbox()
     }
     document.addEventListener('keydown', onEscape)
-    return () => document.removeEventListener('keydown', onEscape)
+    // onCleanup runs before the next trigger and when the component unmounts,
+    // so the listener can't accumulate (returning a function from a watch
+    // callback does nothing — that was the old bug here).
+    onCleanup(() => document.removeEventListener('keydown', onEscape))
   }
 })
 
