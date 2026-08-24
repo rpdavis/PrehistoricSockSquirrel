@@ -130,6 +130,7 @@ import { collection, query, where, orderBy, limit, getDocs } from 'firebase/fire
 import { useSiteSettings, defaultHomeSections } from '@/composables/useSiteSettings'
 import { estimateReadTime } from '@/utils/blogUtils'
 import { videoThumbnail } from '@/utils/videoEmbed'
+import { isPubliclyVisible } from '@/utils/publishAt'
 
 const { settings } = useSiteSettings()
 const comics = ref([])
@@ -181,7 +182,7 @@ onMounted(async () => {
   if (comicsRes.status === 'fulfilled') {
     comics.value = comicsRes.value.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter(c => !c.deletedAt)
+      .filter(isPubliclyVisible)
   } else {
     console.error('Error loading comics:', comicsRes.reason)
   }

@@ -123,7 +123,7 @@
           </div>
           <label v-else class="subscribe-check">
             <input v-model="subscribe" type="checkbox" />
-            <span><strong>Subscribe</strong> — get occasional email updates</span>
+            <span><strong>Subscribe</strong> — get a weekly email when new stuff is posted</span>
           </label>
         </div>
         <div class="compose-actions">
@@ -387,7 +387,8 @@ async function submit() {
           name,
           verified: true,
           uid: user.value.uid,
-          source: 'comment'
+          source: 'comment',
+          notifyNewPosts: true
         })
         isSubscribed.value = true
       } catch (subErr) {
@@ -667,10 +668,16 @@ function formatDate(ts) {
 
 .subscribe-check {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 0.5rem;
   font-size: 0.9rem;
   cursor: pointer;
+  text-align: left;
+}
+
+.subscribe-check input {
+  margin-top: 0.2rem;
+  flex-shrink: 0;
 }
 
 .subscribe-on {

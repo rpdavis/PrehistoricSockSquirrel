@@ -17,6 +17,13 @@
         required
         class="email-input"
       />
+      <label class="notify-box">
+        <input v-model="notifyNewPosts" type="checkbox" />
+        <span>
+          <strong>Email me when new comics, posts, or videos go up</strong>
+          <small>One email a week — a recap of whatever went live, not a message per post.</small>
+        </span>
+      </label>
       <button type="submit" class="submit-btn" :disabled="submitting">
         {{ submitting ? 'Subscribing...' : 'Subscribe' }}
       </button>
@@ -48,6 +55,7 @@ const { settings } = useSiteSettings()
 const { signInWithGoogle, user } = useAuth()
 const name = ref('')
 const email = ref('')
+const notifyNewPosts = ref(true)
 const submitting = ref(false)
 const submitted = ref(false)
 const error = ref('')
@@ -61,7 +69,8 @@ async function submit() {
       email: email.value,
       name: name.value,
       verified: false,
-      source: 'form'
+      source: 'form',
+      notifyNewPosts: notifyNewPosts.value
     })
     submitted.value = true
   } catch (err) {
@@ -87,7 +96,8 @@ async function subscribeWithGoogle() {
       name: u.displayName || '',
       verified: true,
       uid: u.uid,
-      source: 'google'
+      source: 'google',
+      notifyNewPosts: notifyNewPosts.value
     })
     submitted.value = true
   } catch (err) {
@@ -139,6 +149,43 @@ async function subscribeWithGoogle() {
 .email-input:focus {
   outline: none;
   border-color: var(--color-accent);
+}
+
+.notify-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  text-align: left;
+  padding: 0.9rem 1rem;
+  background: var(--color-paper);
+  border: 3px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.notify-box input {
+  margin-top: 0.25rem;
+  flex-shrink: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  accent-color: var(--color-accent);
+}
+
+.notify-box span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.notify-box strong {
+  font-size: 0.95rem;
+  line-height: 1.3;
+}
+
+.notify-box small {
+  font-size: 0.8rem;
+  color: var(--color-accent);
+  line-height: 1.35;
 }
 
 .submit-btn {

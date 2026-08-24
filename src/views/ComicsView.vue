@@ -36,7 +36,7 @@
           </div>
           <h3 class="comic-title">{{ comic.title }}</h3>
           <p v-if="comic.description" class="comic-desc">{{ truncate(comic.description, 80) }}</p>
-          <span class="comic-date">{{ formatDate(comic.createdAt) }}</span>
+          <span class="comic-date">{{ formatDate(comic.scheduledFor || comic.createdAt) }}</span>
         </router-link>
       </div>
 
@@ -67,6 +67,7 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { db } from '@/firebase'
 import { collection, query, orderBy, getDocs } from 'firebase/firestore'
+import { isPubliclyVisible } from '@/utils/publishAt'
 
 const PER_PAGE = 12
 const comics = ref([])
@@ -92,7 +93,7 @@ onMounted(async () => {
     const snapshot = await getDocs(q)
     comics.value = snapshot.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter(c => !c.deletedAt)
+      .filter(isPubliclyVisible)
   } catch (err) {
     console.error('Error loading comics:', err)
   } finally {

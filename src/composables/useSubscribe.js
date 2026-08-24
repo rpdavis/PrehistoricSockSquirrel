@@ -12,9 +12,17 @@ import { doc, setDoc, serverTimestamp } from 'firebase/firestore'
  * @param {boolean} [opts.verified] True when the email is proven (signed-in user).
  * @param {string} [opts.uid]       Auth uid, when available.
  * @param {string} [opts.source]    Where the subscription came from ('form' | 'comment' | 'google').
+ * @param {boolean} [opts.notifyNewPosts] Weekly digest when new comics/posts/videos go up.
  * @returns {Promise<string>} the normalized email used as the doc id
  */
-export async function subscribeEmail({ email, name = '', verified = false, uid = null, source = 'form' }) {
+export async function subscribeEmail({
+  email,
+  name = '',
+  verified = false,
+  uid = null,
+  source = 'form',
+  notifyNewPosts
+}) {
   const clean = (email || '').trim().toLowerCase()
   if (!clean) throw new Error('Email is required')
 
@@ -26,6 +34,7 @@ export async function subscribeEmail({ email, name = '', verified = false, uid =
     createdAt: serverTimestamp()
   }
   if (uid) data.uid = uid
+  if (typeof notifyNewPosts === 'boolean') data.notifyNewPosts = notifyNewPosts
 
   await setDoc(doc(db, 'subscribers', clean), data, { merge: true })
   return clean

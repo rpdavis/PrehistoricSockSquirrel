@@ -57,8 +57,8 @@
         <span v-else></span>
       </nav>
 
-      <p v-if="comic.createdAt" class="comic-date">
-        Published {{ formatDate(comic.createdAt) }}
+      <p v-if="comic.createdAt || comic.scheduledFor" class="comic-date">
+        Published {{ formatDate(comic.scheduledFor || comic.createdAt) }}
       </p>
 
       <CommentsSection v-if="comic.id" collection-name="comics" :doc-id="comic.id" />
@@ -72,6 +72,7 @@ import { useRoute } from 'vue-router'
 import CommentsSection from '@/components/CommentsSection.vue'
 import { db } from '@/firebase'
 import { collection, query, where, getDocs, doc as firestoreDoc, getDoc, orderBy, limit } from 'firebase/firestore'
+import { isPubliclyVisible } from '@/utils/publishAt'
 
 const route = useRoute()
 const comic = ref(null)
@@ -123,13 +124,13 @@ async function loadComic() {
     if (!snapshot.empty) {
       const d = snapshot.docs[0]
       const data = d.data()
-      if (!data.deletedAt) comic.value = { id: d.id, ...data }
+      if (isPubliclyVisible({ ...data })) comic.value = { id: d.id, ...data }
     } else {
       const docRef = firestoreDoc(db, 'comics', slug)
       const docSnap = await getDoc(docRef)
       if (docSnap.exists()) {
         const data = docSnap.data()
-        if (!data.deletedAt) comic.value = { id: docSnap.id, ...data }
+        if (isPubliclyVisible({ ...data })) comic.value = { id: docSnap.id, ...data }
       }
     }
     // Load prev/next comics
@@ -147,8 +148,8 @@ async function loadAdjacentComics() {
   // The list view sorts by createdAt desc, so:
   //   prevComic = the immediately-newer comic (createdAt > current)
   //   nextComic = the immediately-older comic (createdAt < current)
-  // We fetch a small buffer (limit 5) so we can skip soft-deleted ones in JS
-  // without needing a composite index on (deletedAt, createdAt).
+  // We fetch a small buffer (limit 10) so we can skip soft-deleted and
+  // still-scheduled ones in JS without a composite index.
   try {
     const current = comic.value
     if (!current?.createdAt) return
@@ -157,19 +158,19 @@ async function loadAdjacentComics() {
         collection(db, 'comics'),
         where('createdAt', '>', current.createdAt),
         orderBy('createdAt', 'asc'),
-        limit(5)
+        limit(10)
       )),
       getDocs(query(
         collection(db, 'comics'),
         where('createdAt', '<', current.createdAt),
         orderBy('createdAt', 'desc'),
-        limit(5)
+        limit(10)
       ))
     ])
     const firstLive = (snap) => {
       for (const d of snap.docs) {
         const data = d.data()
-        if (!data.deletedAt) return { id: d.id, ...data }
+        if (isPubliclyVisible(data)) return { id: d.id, ...data }
       }
       return null
     }

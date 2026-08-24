@@ -43,6 +43,7 @@
 
           <span class="sidebar-group-label">Audience</span>
           <button class="sidebar-link" :class="{ active: activeSection === 'subscribers' }" @click="selectSection('subscribers')">Subscribers<span v-if="subscriberCount" class="btn-badge">{{ subscriberCount }}</span></button>
+          <button class="sidebar-link" :class="{ active: activeSection === 'digest' }" @click="selectSection('digest')">New post update</button>
           <button class="sidebar-link" :class="{ active: activeSection === 'comments' }" @click="selectSection('comments')">Comments</button>
           <button class="sidebar-link" :class="{ active: activeSection === 'newsletter' }" @click="selectSection('newsletter')">Send Newsletter</button>
 
@@ -318,8 +319,23 @@
                 <button type="button" class="action-btn delete-btn" :title="`Remove page ${i + 1}`" @click="removePendingPage(i)">×</button>
               </div>
             </div>
+            <div class="publish-when">
+              <span class="publish-when-heading">When</span>
+              <label class="publish-when-option">
+                <input v-model="form.publishWhen" type="radio" name="upload-publish-when" value="now" />
+                Post now
+              </label>
+              <label class="publish-when-option">
+                <input v-model="form.publishWhen" type="radio" name="upload-publish-when" value="later" />
+                Schedule for later
+              </label>
+              <label v-if="form.publishWhen === 'later'">
+                Date and time
+                <input v-model="form.scheduledFor" type="datetime-local" required :min="minDatetimeLocal" />
+              </label>
+            </div>
             <button type="submit" :disabled="uploading">
-              {{ uploading ? 'Uploading...' : 'Upload Comic' }}
+              {{ uploading ? 'Uploading...' : (form.publishWhen === 'later' ? 'Schedule Comic' : 'Upload Comic') }}
             </button>
             <p v-if="uploadError" class="error">{{ uploadError }}</p>
             <p v-if="uploadSuccess" class="success">{{ uploadSuccess }}</p>
@@ -332,7 +348,7 @@
           <div class="panel-header">
             <h2>Email Settings</h2>
           </div>
-          <p class="hint">Configure Gmail to send newsletters. Use a <a href="https://myaccount.google.com/apppasswords" target="_blank">Google App Password</a>, not your regular password.</p>
+          <p class="hint">Configure Gmail to send newsletters and the weekly new-post digest. Use a <a href="https://myaccount.google.com/apppasswords" target="_blank">Google App Password</a>, not your regular password. Opted-in subscribers get one digest Monday at 8am Pacific if something new went live that week.</p>
           <form class="dialog-form" @submit.prevent="saveEmailConfig">
             <label>Gmail address <input v-model="emailConfig.senderEmail" type="email" placeholder="you@gmail.com" /></label>
             <label>App password <input v-model="emailConfig.senderAppPassword" type="password" placeholder="xxxx xxxx xxxx xxxx" /></label>
@@ -346,12 +362,77 @@
           <div class="panel-header">
             <h2>Send Newsletter</h2>
           </div>
+          <p class="hint">This is a one-off message to every subscriber. The weekly recap of new comics, posts, and videos is edited under <button type="button" class="text-link" @click="selectSection('digest')">New post update</button>.</p>
           <form class="dialog-form" @submit.prevent="sendNewsletter">
             <label>Subject <input v-model="newsletter.subject" type="text" required placeholder="New comic is here!" /></label>
             <label>Message <textarea v-model="newsletter.message" rows="6" required placeholder="Write your message to subscribers..."></textarea></label>
             <button type="submit" class="send-newsletter-btn" :disabled="sendingNewsletter">{{ sendingNewsletter ? 'Sending...' : 'Send to All Subscribers' }}</button>
             <p v-if="newsletterResult" :class="newsletterResult.startsWith('Error') ? 'error' : 'success'">{{ newsletterResult }}</p>
           </form>
+      </section>
+
+      <!-- New post update (weekly digest copy) -->
+      <section v-if="activeSection === 'digest'" class="admin-panel">
+          <div class="panel-header">
+            <h2>New post update</h2>
+          </div>
+          <p class="hint">
+            Opted-in subscribers get this email Monday at 8am Pacific, and only if at least one comic, post, or video went live that week. Quiet weeks send nothing. The list of new titles is filled in automatically — you write the wording around it.
+          </p>
+
+          <div class="digest-preview">
+            <h3>What they see</h3>
+            <p class="digest-preview-subject"><span>Subject (one new thing)</span> {{ digestPreview.subjectOne }}</p>
+            <p class="digest-preview-subject"><span>Subject (several new things)</span> {{ digestPreview.subjectMany }}</p>
+            <div class="digest-preview-card">
+              <p class="digest-preview-sitename">{{ digestPreview.siteName }}</p>
+              <p>{{ digestPreview.intro }}</p>
+              <p v-if="digestPreview.extra" class="digest-preview-extra">{{ digestPreview.extra }}</p>
+              <p class="digest-preview-heading">Comics</p>
+              <p class="digest-preview-item">Example Comic Title</p>
+              <p class="digest-preview-heading">Blog</p>
+              <p class="digest-preview-item">Example Post Title</p>
+              <p class="digest-preview-foot">Visit us at prehistoric-sock-squirrel.web.app · Unsubscribe</p>
+            </div>
+          </div>
+
+          <form class="dialog-form" @submit.prevent="saveDigestCopy">
+            <label>
+              Subject when there is one new thing
+              <input v-model="digestForm.subjectOne" type="text" maxlength="160" placeholder="New this week: {title}" />
+              <span class="label-hint">Use {title} for the comic/post/video name, {siteName} for the site name.</span>
+            </label>
+            <label>
+              Subject when there are several new things
+              <input v-model="digestForm.subjectMany" type="text" maxlength="160" placeholder="This week from {siteName}" />
+              <span class="label-hint">Use {siteName} for the site name.</span>
+            </label>
+            <label>
+              Intro line
+              <input v-model="digestForm.intro" type="text" maxlength="200" placeholder="Here's what went up this week:" />
+            </label>
+            <label>
+              Extra message (optional)
+              <textarea v-model="digestForm.extraMessage" rows="4" maxlength="2000" placeholder="A note from you — sale, thanks, whatever you want to add this week."></textarea>
+              <span class="label-hint">Shows under the intro, above the list of new titles. Leave blank to skip.</span>
+            </label>
+            <label class="digest-once-check">
+              <input v-model="digestForm.clearExtraAfterSend" type="checkbox" />
+              <span>Clear the extra message after the next digest is sent (so it is only used once)</span>
+            </label>
+            <button type="submit" :disabled="savingDigestCopy">{{ savingDigestCopy ? 'Saving...' : 'Save email wording' }}</button>
+            <p v-if="digestCopySuccess" class="success">{{ digestCopySuccess }}</p>
+            <p v-if="digestCopyError" class="error">{{ digestCopyError }}</p>
+          </form>
+
+          <div class="digest-box">
+            <h3>Send now</h3>
+            <p>Send the recap now for anything that went live since the last send. Harmless if nothing new is up.</p>
+            <button type="button" class="action-btn" :disabled="sendingDigest" @click="sendDigestNow">
+              {{ sendingDigest ? 'Sending digest...' : 'Send digest now' }}
+            </button>
+            <p v-if="digestResult" :class="digestResult.startsWith('Error') ? 'error' : 'success'">{{ digestResult }}</p>
+          </div>
       </section>
 
       <!-- Manage Admins panel -->
@@ -377,6 +458,7 @@
           <div class="panel-header">
             <h2>Subscribers ({{ subscribers.length }})</h2>
           </div>
+          <p class="hint">“Digest” means they’ll get one email a week when you post new comics, videos, or blog posts. Existing subscribers are included unless they opted out.</p>
           <div v-if="subscribersLoading" class="loading">Loading...</div>
           <div v-else-if="subscribers.length === 0">
             <p style="color: var(--color-accent);">No subscribers yet.</p>
@@ -390,6 +472,10 @@
                   class="comment-status-badge"
                   :class="s.verified ? 'badge-visible' : 'badge-hidden'"
                 >{{ s.verified ? 'Verified' : 'Unverified' }}</span>
+                <span
+                  class="comment-status-badge"
+                  :class="s.notifyNewPosts !== false ? 'badge-visible' : 'badge-hidden'"
+                >{{ s.notifyNewPosts !== false ? 'Digest' : 'No digest' }}</span>
                 <span v-if="s.createdAt" style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">
                   {{ formatDate(s.createdAt) }}
                 </span>
@@ -625,13 +711,24 @@
                       <span class="blog-label">Status</span>
                       <select v-model="blogForm.status">
                         <option value="draft">Draft (not visible to readers)</option>
-                        <option value="published">Published now</option>
+                        <option value="published">Published</option>
                       </select>
                     </label>
-                    <label v-if="blogForm.status === 'published'" class="blog-field blog-field--full">
-                      <span class="blog-label">Schedule for later (optional)</span>
-                      <input v-model="blogForm.scheduledFor" type="datetime-local" />
-                    </label>
+                    <fieldset v-if="blogForm.status === 'published'" class="publish-when">
+                      <legend class="publish-when-heading">When</legend>
+                      <label class="publish-when-option">
+                        <input v-model="blogForm.publishWhen" type="radio" name="blog-publish-when-fs" value="now" />
+                        <span>Post now</span>
+                      </label>
+                      <label class="publish-when-option">
+                        <input v-model="blogForm.publishWhen" type="radio" name="blog-publish-when-fs" value="later" />
+                        <span>Schedule for later</span>
+                      </label>
+                      <label v-if="blogForm.publishWhen === 'later'" class="publish-when-datetime">
+                        Date and time
+                        <input v-model="blogForm.scheduledFor" type="datetime-local" required :min="minDatetimeLocal" />
+                      </label>
+                    </fieldset>
                     <div class="blog-field blog-field--full">
                       <span class="blog-label">Cover image</span>
                       <div class="upload-row">
@@ -659,14 +756,24 @@
                     <span class="blog-label">Status</span>
                     <select v-model="blogForm.status">
                       <option value="draft">Draft (not visible to readers)</option>
-                      <option value="published">Published now</option>
+                      <option value="published">Published</option>
                     </select>
                   </label>
-                  <label v-if="blogForm.status === 'published'" class="blog-field blog-field--full">
-                    <span class="blog-label">Schedule for later (optional)</span>
-                    <input v-model="blogForm.scheduledFor" type="datetime-local" />
-                    <span class="label-hint">Leave empty to publish immediately.</span>
-                  </label>
+                  <fieldset v-if="blogForm.status === 'published'" class="publish-when">
+                    <legend class="publish-when-heading">When</legend>
+                    <label class="publish-when-option">
+                      <input v-model="blogForm.publishWhen" type="radio" name="blog-publish-when" value="now" />
+                      <span>Post now</span>
+                    </label>
+                    <label class="publish-when-option">
+                      <input v-model="blogForm.publishWhen" type="radio" name="blog-publish-when" value="later" />
+                      <span>Schedule for later</span>
+                    </label>
+                    <label v-if="blogForm.publishWhen === 'later'" class="publish-when-datetime">
+                      Date and time
+                      <input v-model="blogForm.scheduledFor" type="datetime-local" required :min="minDatetimeLocal" />
+                    </label>
+                  </fieldset>
                   <div class="blog-field blog-field--full">
                     <span class="blog-label">Cover image</span>
                     <div class="upload-row">
@@ -706,8 +813,9 @@
                 <div style="flex: 1; min-width: 0;">
                   <span style="font-weight: 700;">{{ p.title }}</span>
                   <span v-if="p.status === 'draft'" class="blog-status-badge draft">Draft</span>
-                  <span v-else-if="p.scheduledFor && new Date(p.scheduledFor?.toDate?.() ?? p.scheduledFor) > new Date()" class="blog-status-badge scheduled">Scheduled</span>
-                  <span v-if="p.createdAt" style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">{{ formatDate(p.createdAt) }}</span>
+                  <span v-else-if="isScheduledInFuture(p.scheduledFor)" class="blog-status-badge scheduled">Scheduled</span>
+                  <span v-if="p.createdAt" style="color: var(--color-accent); font-size: 0.8rem; margin-left: 0.5rem;">{{ formatDate(p.scheduledFor || p.createdAt) }}</span>
+                  <p v-if="isScheduledInFuture(p.scheduledFor)" class="hint comic-schedule-hint">Goes live {{ formatDateTime(p.scheduledFor) }}</p>
                 </div>
                 <router-link v-if="p.status !== 'draft'" :to="`/blog/${p.slug || p.id}`" class="action-link" style="margin-right: 0.5rem;">View</router-link>
                 <button class="action-btn edit-btn" @click="startBlogEdit(p)" style="margin-right: 0.5rem;">Edit</button>
@@ -798,9 +906,19 @@
               <div class="comic-card-body">
                 <img v-if="c.thumbnailUrl || c.coverUrl" :src="c.thumbnailUrl || c.coverUrl" class="comic-card-thumb" loading="lazy" />
                 <div class="comic-card-info">
-                  <h3 class="comic-card-title">{{ c.title }}</h3>
+                  <h3 class="comic-card-title">
+                    {{ c.title }}
+                    <span v-if="isScheduledInFuture(c.scheduledFor)" class="blog-status-badge scheduled">Scheduled</span>
+                  </h3>
+                  <p v-if="isScheduledInFuture(c.scheduledFor)" class="hint comic-schedule-hint">
+                    Goes live {{ formatDateTime(c.scheduledFor) }}
+                  </p>
                   <div class="comic-card-actions">
-                    <router-link :to="`/comics/${c.slug || c.id}`" class="action-link">View</router-link>
+                    <router-link
+                      :to="`/comics/${c.slug || c.id}`"
+                      class="action-link"
+                      :title="isScheduledInFuture(c.scheduledFor) ? 'Not public until ' + formatDateTime(c.scheduledFor) : 'View on site'"
+                    >View</router-link>
                     <button class="action-btn edit-btn" @click="startEdit(c)">Edit</button>
                     <button class="action-btn delete-btn" @click="deleteComic(c)">Delete</button>
                   </div>
@@ -811,6 +929,24 @@
               <form class="edit-form" @submit.prevent="saveEdit(c.id)">
                 <label>Title <input v-model="editForm.title" type="text" required /></label>
                 <label>Description <textarea v-model="editForm.description" rows="2"></textarea></label>
+                <div class="publish-when">
+                  <span class="publish-when-heading">When</span>
+                  <label class="publish-when-option">
+                    <input v-model="editForm.publishWhen" type="radio" name="edit-publish-when" value="now" />
+                    Post now
+                  </label>
+                  <label class="publish-when-option">
+                    <input v-model="editForm.publishWhen" type="radio" name="edit-publish-when" value="later" />
+                    Schedule for later
+                  </label>
+                  <label v-if="editForm.publishWhen === 'later'">
+                    Date and time
+                    <input v-model="editForm.scheduledFor" type="datetime-local" required :min="minDatetimeLocal" />
+                  </label>
+                  <p v-if="editForm.publishWhen === 'later' && !isScheduledInFuture(c.scheduledFor)" class="hint comic-schedule-hint">
+                    This hides the comic on the site until that time.
+                  </p>
+                </div>
 
                 <!-- Existing pages: edit each in place without re-uploading the whole comic -->
                 <div v-if="c.imageUrls?.length && editForm.pageFiles.length === 0" class="page-texts-section">
@@ -922,7 +1058,9 @@
                   <p class="hint">No pages yet.</p>
                 </div>
                 <div class="edit-actions">
-                  <button type="submit" class="action-btn save-btn" :disabled="saving">{{ saving ? 'Saving...' : 'Save' }}</button>
+                  <button type="submit" class="action-btn save-btn" :disabled="saving">
+                    {{ saving ? 'Saving...' : (editForm.publishWhen === 'later' ? 'Save & schedule' : 'Save') }}
+                  </button>
                   <button type="button" class="action-btn cancel-btn" @click="cancelEdit">Cancel</button>
                 </div>
               </form>
@@ -993,6 +1131,7 @@ import {
 } from '@/composables/useTheme'
 import { getStorage, ref as storageRef, uploadBytes, getDownloadURL, deleteObject, listAll } from 'firebase/storage'
 import { resizeImage } from '@/utils/imageResize'
+import { isScheduledInFuture } from '@/utils/publishAt'
 import ImageCropperModal from '@/components/ImageCropperModal.vue'
 
 const storage = getStorage(app)
@@ -1015,13 +1154,55 @@ const siteTextError = ref('')
 const heroImageUploading = ref(false)
 const editingId = ref(null)
 const saving = ref(false)
-const editForm = ref({ title: '', description: '', coverFile: null, pageFiles: [], pageTexts: [] })
+const editForm = ref({
+  title: '',
+  description: '',
+  coverFile: null,
+  pageFiles: [],
+  pageTexts: [],
+  publishWhen: 'now',
+  scheduledFor: ''
+})
 const emailConfig = ref({ senderEmail: '', senderAppPassword: '' })
 const savingEmailConfig = ref(false)
 const emailConfigSuccess = ref('')
 const newsletter = ref({ subject: '', message: '' })
 const sendingNewsletter = ref(false)
 const newsletterResult = ref('')
+const sendingDigest = ref(false)
+const digestResult = ref('')
+const DIGEST_COPY_DEFAULTS = {
+  subjectOne: 'New this week: {title}',
+  subjectMany: 'This week from {siteName}',
+  intro: "Here's what went up this week:",
+  extraMessage: '',
+  clearExtraAfterSend: false
+}
+const digestForm = ref({ ...DIGEST_COPY_DEFAULTS })
+const savingDigestCopy = ref(false)
+const digestCopySuccess = ref('')
+const digestCopyError = ref('')
+
+function fillDigestTemplate(str, vars) {
+  return String(str || '')
+    .replace(/\{title\}/g, vars.title || '')
+    .replace(/\{siteName\}/g, vars.siteName || '')
+}
+
+const digestPreview = computed(() => {
+  const siteName = siteForm.value.siteName || 'Prehistoric Sock Squirrel'
+  const sample = { title: 'Sock Times', siteName }
+  const one = (digestForm.value.subjectOne || '').trim() || DIGEST_COPY_DEFAULTS.subjectOne
+  const many = (digestForm.value.subjectMany || '').trim() || DIGEST_COPY_DEFAULTS.subjectMany
+  const intro = (digestForm.value.intro || '').trim() || DIGEST_COPY_DEFAULTS.intro
+  return {
+    siteName,
+    subjectOne: fillDigestTemplate(one, sample),
+    subjectMany: fillDigestTemplate(many, sample),
+    intro,
+    extra: (digestForm.value.extraMessage || '').trim()
+  }
+})
 const showSiteText = ref(false)
 const showUpload = ref(false)
 const showEmailSettings = ref(false)
@@ -1106,6 +1287,7 @@ const blogForm = ref({
   content: '',
   tagsStr: '',
   status: 'published',
+  publishWhen: 'now',
   scheduledFor: '',
   coverFile: null,
   coverPreview: null
@@ -1175,8 +1357,33 @@ const form = ref({
   description: '',
   coverFile: null,
   pageFiles: [],
-  pageTexts: []
+  pageTexts: [],
+  publishWhen: 'now',
+  scheduledFor: ''
 })
+
+const minDatetimeLocal = computed(() => formatDatetimeForInput(new Date()))
+
+function emptyComicForm() {
+  return {
+    title: '',
+    description: '',
+    coverFile: null,
+    pageFiles: [],
+    pageTexts: [],
+    publishWhen: 'now',
+    scheduledFor: ''
+  }
+}
+
+function scheduledTimestampFromForm(publishWhen, scheduledForStr) {
+  if (publishWhen !== 'later') return null
+  if (!scheduledForStr) throw new Error('Pick a date and time to schedule this.')
+  const d = new Date(scheduledForStr)
+  if (Number.isNaN(d.getTime())) throw new Error('That date and time is not valid.')
+  if (d <= new Date()) throw new Error('Pick a future date and time.')
+  return Timestamp.fromDate(d)
+}
 
 onMounted(async () => {
   await loadSiteSettings()
@@ -1299,6 +1506,7 @@ async function syncAdminFromRoute() {
 
   if (section === 'shop') await openShop()
   else if (section === 'subscribers') await openSubscribers()
+  else if (section === 'digest') await loadDigestCopy()
   else if (section === 'comments') await openComments()
   else if (section === 'trash') await openTrash()
 }
@@ -1310,6 +1518,7 @@ function resetBlogFormEmpty() {
     content: '',
     tagsStr: '',
     status: 'published',
+    publishWhen: 'now',
     scheduledFor: '',
     coverFile: null,
     coverPreview: null
@@ -1318,13 +1527,15 @@ function resetBlogFormEmpty() {
 
 function fillBlogFormFromPost(post) {
   const tags = post.tags
+  const scheduled = isScheduledInFuture(post.scheduledFor)
   blogForm.value = {
     title: post.title || '',
     excerpt: post.excerpt || '',
     content: post.content || '',
     tagsStr: Array.isArray(tags) ? tags.join(', ') : '',
     status: post.status || 'published',
-    scheduledFor: post.scheduledFor ? formatDatetimeForInput(post.scheduledFor) : '',
+    publishWhen: scheduled ? 'later' : 'now',
+    scheduledFor: scheduled ? formatDatetimeForInput(post.scheduledFor) : '',
     coverFile: null,
     coverPreview: post.coverUrl || null
   }
@@ -2139,6 +2350,7 @@ async function uploadComic() {
   uploadSuccess.value = ''
 
   try {
+    const scheduledFor = scheduledTimestampFromForm(form.value.publishWhen, form.value.scheduledFor)
     const slug = slugify(form.value.title)
     const comicId = `comic_${Date.now()}`
     const imageUrls = []
@@ -2187,11 +2399,14 @@ async function uploadComic() {
       thumbnailUrl,
       imageUrls,
       pageTexts: pageTextsFinal,
+      scheduledFor,
       createdAt: serverTimestamp()
     })
 
-    uploadSuccess.value = 'Comic uploaded!'
-    form.value = { title: '', description: '', coverFile: null, pageFiles: [], pageTexts: [] }
+    uploadSuccess.value = scheduledFor
+      ? `Comic scheduled for ${formatDateTime(scheduledFor)}.`
+      : 'Comic uploaded!'
+    form.value = emptyComicForm()
     loadAdminComics()
     setTimeout(() => { showUpload.value = false; uploadSuccess.value = '' }, 1500)
   } catch (err) {
@@ -2325,6 +2540,45 @@ async function loadEmailConfig() {
   }
 }
 
+async function loadDigestCopy() {
+  try {
+    const snap = await getDoc(firestoreDoc(db, 'siteSettings', 'digest'))
+    const d = snap.exists() ? snap.data() : {}
+    digestForm.value = {
+      subjectOne: d.subjectOne || DIGEST_COPY_DEFAULTS.subjectOne,
+      subjectMany: d.subjectMany || DIGEST_COPY_DEFAULTS.subjectMany,
+      intro: d.intro || DIGEST_COPY_DEFAULTS.intro,
+      extraMessage: d.extraMessage || '',
+      clearExtraAfterSend: d.clearExtraAfterSend === true
+    }
+  } catch (err) {
+    console.error('Error loading digest copy:', err)
+    digestForm.value = { ...DIGEST_COPY_DEFAULTS }
+  }
+}
+
+async function saveDigestCopy() {
+  savingDigestCopy.value = true
+  digestCopySuccess.value = ''
+  digestCopyError.value = ''
+  try {
+    await setDoc(firestoreDoc(db, 'siteSettings', 'digest'), {
+      subjectOne: digestForm.value.subjectOne.trim() || DIGEST_COPY_DEFAULTS.subjectOne,
+      subjectMany: digestForm.value.subjectMany.trim() || DIGEST_COPY_DEFAULTS.subjectMany,
+      intro: digestForm.value.intro.trim() || DIGEST_COPY_DEFAULTS.intro,
+      extraMessage: digestForm.value.extraMessage.trim(),
+      clearExtraAfterSend: !!digestForm.value.clearExtraAfterSend
+    }, { merge: true })
+    digestCopySuccess.value = 'Email wording saved!'
+    setTimeout(() => (digestCopySuccess.value = ''), 3000)
+  } catch (err) {
+    console.error('Save digest copy error:', err)
+    digestCopyError.value = 'Failed to save: ' + err.message
+  } finally {
+    savingDigestCopy.value = false
+  }
+}
+
 async function saveEmailConfig() {
   savingEmailConfig.value = true
   emailConfigSuccess.value = ''
@@ -2379,6 +2633,41 @@ async function sendNewsletter() {
   }
 }
 
+async function sendDigestNow() {
+  if (!confirm('Send the weekly digest now to opted-in subscribers?')) return
+  sendingDigest.value = true
+  digestResult.value = ''
+  try {
+    const token = await user.value.getIdToken()
+    const response = await fetch(
+      'https://us-central1-prehistoric-sock-squirrel.cloudfunctions.net/sendDailyDigestNow',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        }
+      }
+    )
+    const data = await response.json()
+    if (!response.ok) {
+      digestResult.value = `Error: ${data.error || 'Failed to send digest'}`
+    } else if (data.skipped) {
+      digestResult.value = data.reason === 'No new content'
+        ? 'Nothing new to send since the last digest.'
+        : (data.reason || 'Digest skipped.')
+    } else {
+      digestResult.value = `Sent ${data.itemCount} new item${data.itemCount !== 1 ? 's' : ''} to ${data.sent} subscriber${data.sent !== 1 ? 's' : ''}${data.failed ? ` (${data.failed} failed)` : ''}`
+      await loadDigestCopy()
+    }
+  } catch (err) {
+    console.error('Digest error:', err)
+    digestResult.value = `Error: ${err.message}`
+  } finally {
+    sendingDigest.value = false
+  }
+}
+
 function editFormPageCount(comic) {
   if (editForm.value.pageFiles.length > 0) return editForm.value.pageFiles.length
   return comic?.imageUrls?.length || 0
@@ -2387,12 +2676,15 @@ function editFormPageCount(comic) {
 function startEdit(comic) {
   editingId.value = comic.id
   const texts = comic.pageTexts || comic.imageUrls?.map(() => '') || []
+  const scheduled = isScheduledInFuture(comic.scheduledFor)
   editForm.value = {
     title: comic.title || '',
     description: comic.description || '',
     coverFile: null,
     pageFiles: [],
-    pageTexts: [...texts]
+    pageTexts: [...texts],
+    publishWhen: scheduled ? 'later' : 'now',
+    scheduledFor: scheduled ? formatDatetimeForInput(comic.scheduledFor) : ''
   }
 }
 
@@ -2413,10 +2705,12 @@ function onEditPagesChange(e) {
 async function saveEdit(comicId) {
   saving.value = true
   try {
+    const scheduledFor = scheduledTimestampFromForm(editForm.value.publishWhen, editForm.value.scheduledFor)
     const updates = {
       title: editForm.value.title.trim(),
       description: editForm.value.description.trim() || null,
-      slug: slugify(editForm.value.title)
+      slug: slugify(editForm.value.title),
+      scheduledFor
     }
 
     const comic = adminComics.value.find((c) => c.id === comicId)
@@ -2550,6 +2844,19 @@ async function openSubscribers() {
 function formatDate(timestamp) {
   if (!timestamp?.toDate) return ''
   return timestamp.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+}
+
+function formatDateTime(timestamp) {
+  if (!timestamp) return ''
+  const d = timestamp?.toDate ? timestamp.toDate() : new Date(timestamp)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
 }
 
 function formatDatetimeForInput(timestamp) {
@@ -2978,11 +3285,9 @@ async function saveBlogPost() {
       ? blogForm.value.tagsStr.split(',').map(t => t.trim()).filter(Boolean)
       : []
     const status = blogForm.value.status || 'published'
-    let scheduledFor = null
-    if (status === 'published' && blogForm.value.scheduledFor) {
-      const d = new Date(blogForm.value.scheduledFor)
-      if (!isNaN(d.getTime())) scheduledFor = Timestamp.fromDate(d)
-    }
+    const scheduledFor = status === 'published'
+      ? scheduledTimestampFromForm(blogForm.value.publishWhen, blogForm.value.scheduledFor)
+      : null
 
     const data = {
       title: blogForm.value.title,
@@ -2996,13 +3301,27 @@ async function saveBlogPost() {
       updatedAt: serverTimestamp()
     }
 
+    const goingLiveNow = status === 'published' && !scheduledFor
+    let existingPublishedAt = null
+    if (blogEditingId.value) {
+      const existingSnap = await getDoc(firestoreDoc(db, 'posts', blogEditingId.value))
+      existingPublishedAt = existingSnap.exists() ? existingSnap.data().publishedAt : null
+    }
+    if (goingLiveNow && !existingPublishedAt) {
+      data.publishedAt = serverTimestamp()
+    }
+
     if (blogEditingId.value) {
       await updateDoc(firestoreDoc(db, 'posts', blogEditingId.value), data)
-      blogSuccess.value = 'Post updated!'
+      blogSuccess.value = scheduledFor
+        ? `Post scheduled for ${formatDateTime(scheduledFor)}.`
+        : (status === 'draft' ? 'Draft saved!' : 'Post updated!')
     } else {
       data.createdAt = serverTimestamp()
       await addDoc(collection(db, 'posts'), data)
-      blogSuccess.value = 'Post published!'
+      blogSuccess.value = scheduledFor
+        ? `Post scheduled for ${formatDateTime(scheduledFor)}.`
+        : (status === 'draft' ? 'Draft saved!' : 'Post published!')
     }
 
     setTimeout(() => {
@@ -3293,6 +3612,50 @@ async function permanentlyDelete(item) {
   line-height: 1.3;
 }
 
+.comic-schedule-hint {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.publish-when {
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  grid-column: 1 / -1;
+}
+
+.publish-when-heading {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+  padding: 0;
+}
+
+.publish-when-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.4rem;
+  font-weight: 400;
+  cursor: pointer;
+  width: max-content;
+  max-width: 100%;
+}
+
+.publish-when-datetime {
+  display: block;
+  margin-top: 0.35rem;
+  font-weight: 400;
+}
+
+.publish-when-datetime input {
+  display: block;
+  width: 100%;
+  max-width: 22rem;
+  margin-top: 0.25rem;
+}
+
 .comic-card-actions {
   display: flex;
   gap: 0.5rem;
@@ -3375,6 +3738,7 @@ async function permanentlyDelete(item) {
 }
 
 .edit-form input[type='text'],
+.edit-form input[type='datetime-local'],
 .edit-form textarea {
   display: block;
   width: 100%;
@@ -3771,6 +4135,117 @@ async function permanentlyDelete(item) {
   margin: 0 0 1rem;
 }
 
+.digest-box {
+  margin-top: 2rem;
+  padding: 1.25rem;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.digest-box h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.digest-box p {
+  margin: 0 0 0.75rem;
+  font-size: 0.9rem;
+  color: var(--color-accent);
+}
+
+.text-link {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.digest-preview {
+  margin: 0 0 1.5rem;
+  padding: 1.25rem;
+  background: var(--color-paper);
+  border: 2px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.digest-preview h3 {
+  margin: 0 0 0.75rem;
+  font-size: 1.05rem;
+}
+
+.digest-preview-subject {
+  margin: 0 0 0.4rem;
+  font-size: 0.9rem;
+}
+
+.digest-preview-subject span {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-accent);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.digest-preview-card {
+  margin-top: 1rem;
+  padding: 1.25rem;
+  background: #fff8ee;
+  border: 3px solid #d4a574;
+  border-radius: 8px;
+}
+
+.digest-preview-sitename {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  margin: 0 0 0.75rem;
+}
+
+.digest-preview-extra {
+  white-space: pre-wrap;
+}
+
+.digest-preview-heading {
+  font-weight: 700;
+  margin: 1rem 0 0.25rem;
+}
+
+.digest-preview-item {
+  margin: 0;
+  color: #8b4513;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.digest-preview-foot {
+  margin: 1.25rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 2px dashed #d4a574;
+  font-size: 0.8rem;
+  color: var(--color-accent);
+}
+
+.dialog-form .digest-once-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.dialog-form .digest-once-check input {
+  display: inline-block;
+  width: auto;
+  margin: 0.2rem 0 0;
+  padding: 0;
+  flex-shrink: 0;
+  border: none;
+}
+
 .hint a {
   color: var(--color-accent);
 }
@@ -4007,7 +4482,7 @@ async function permanentlyDelete(item) {
   font-size: 0.95rem;
 }
 
-.blog-editor .blog-field input,
+.blog-editor .blog-field input:not([type='radio']):not([type='file']),
 .blog-editor .blog-field select {
   width: 100%;
   max-width: 100%;
@@ -4575,5 +5050,36 @@ async function permanentlyDelete(item) {
     flex-basis: 100%;
     margin: 0.5rem 0 0;
   }
+}
+</style>
+
+<style>
+/* Unscoped so these beat .blog-editor .blog-field input { width: 100% }. */
+.blog-form .publish-when {
+  grid-column: 1 / -1;
+  display: block;
+}
+.publish-when-option {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.45rem;
+  width: max-content;
+  max-width: 100%;
+}
+.publish-when-option input[type='radio'] {
+  -webkit-appearance: radio;
+  appearance: radio;
+  display: inline-block !important;
+  width: 1.1em !important;
+  height: 1.1em !important;
+  max-width: 1.1em !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  flex: 0 0 auto;
+  border: none !important;
+  background: none;
+  box-shadow: none;
+  accent-color: var(--color-accent);
 }
 </style>

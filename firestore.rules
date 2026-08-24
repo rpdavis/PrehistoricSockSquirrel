@@ -61,6 +61,10 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /siteSettings/digest {
+      allow read, write: if isAdmin();
+    }
+
     match /siteSettings/theme {
       allow read: if true;
       allow write: if isAdmin();
